@@ -21,22 +21,11 @@ It watches the folders and apps you choose, notices when the work is finished, t
 
 </div>
 
-<img src="docs/desktop.png" alt="Karma on a computer: the places it looks and what it did lately on the left, what needs you and the list in the middle, and the conversation on the right">
+<p align="center">
+  <img src="docs/demo.webp" width="100%" alt="A 30-second demo of Karma on a computer: typing a task, which becomes two checks; editing the resume, which ticks the first check with its proof; adding the line Karma drafted for the second; and the finished task">
+</p>
 
-<table>
-  <tr>
-    <td width="33%"><img src="docs/add-task.png" alt="Karma turning a request into two checks and picking resume.md to watch"></td>
-    <td width="33%"><img src="docs/suggestion.png" alt="Karma having ticked one check and offering a drafted line for the other"></td>
-    <td width="33%"><img src="docs/finished.png" alt="The finished task with a fully lit flower, in the dark theme"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Say what you need</b><br>It becomes checks you can edit.</td>
-    <td align="center"><b>Just work</b><br>Karma ticks, and drafts what's missing.</td>
-    <td align="center"><b>Done</b><br>With proof, and an Undo.</td>
-  </tr>
-</table>
-
-<p align="center"><sub>Screenshots use made-up sample data.</sub></p>
+<p align="center"><sub>Recorded in Karma's desktop window with made-up data. The editor is drawn in for the demo, and a local stand-in answers in place of Sarvam.</sub></p>
 
 ## Why
 
