@@ -775,6 +775,15 @@ function nowLine() {
   const last = S.log.at(-1);
   return S.doing ? `${S.doing}` : S.paused ? "Paused. I'm not looking at anything." : last ? `${did(last)}, ${dayName(last.at) === "Today" ? "" : `${dayName(last.at).toLowerCase()} `}${time(last.at)}` : "I'm watching. You'll see here what I do.";
 }
+/** This month, with the days that are over crossed off. Weeks start on Monday. */
+function calendar() {
+  const now = new Date(), year = now.getFullYear(), month = now.getMonth(), today = now.getDate();
+  const gap = (new Date(year, month, 1).getDay() + 6) % 7, days = new Date(year, month + 1, 0).getDate();
+  const title = now.toLocaleDateString([], { month: "long", year: "numeric" });
+  return h("div", { class: "calendar", role: "group", "aria-label": `${title}. Today is the ${today}.` }, h("b", {}, title),
+    h("div", { class: "month", "aria-hidden": "true" }, [..."MTWTFSS"].map((d) => h("small", {}, d)), Array.from({ length: gap }, () => h("span")),
+      Array.from({ length: days }, (_, i) => h("span", { class: i + 1 < today ? "over" : i + 1 === today ? "today" : "" }, String(i + 1)))));
+}
 function board() {
   const all = S.tasks.filter(isOpenTask), done = S.tasks.filter((t) => !isOpenTask(t)).reverse();
   const place = (t) => [S.first?.task === t.id ? 0 : 1, t.due || Infinity];
@@ -792,7 +801,7 @@ function board() {
     field && !S.busy && tries("Update my resume", "Finish my report by Friday"),
     S.noticed.length > 0 && !S.busy && field && h("div", { class: "part" }, h("h3", { class: "soft" }, "Or start with something still open in your notes"), S.noticed.map(looseRow)));
   return h("div", { class: bare ? "sheet bare" : "sheet" },
-    empty && h("div", { class: "idle" }, flower(150, done.length ? 1 : 0)),
+    empty && h("div", { class: "top" }, h("div", { class: "idle" }, flower(150, done.length ? 1 : 0)), calendar()),
     h("h2", {}, needs.length ? many(needs.length, "thing needs you", "things need you") : open.length ? many(open.length, "thing to do", "things to do") : done.length ? "All done" : "What do you want to get done?"),
     empty ? h("p", { class: "mut" }, "Tell me, then just do it. I look at the work itself, and tick it off when I see the proof.")
       : h("p", { class: "mut now" }, h("i", {}), h("span", { id: "now" }, nowLine())),
@@ -857,12 +866,14 @@ function spread() {
     const name = fresh = S.removed;
     setTimeout(() => { if (fresh === name) { undone = name; render(); } }, 30000);
   }
-  pane("board", [S.tasks, S.removed !== undone && S.removed, S.busy, S.due, S.first, S.noticed, S.guide, S.guide === "tick" && S.brief, S.needs.map((m) => [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined]), ui.allDone, own(ui.open), own(ui.editing).map(([k, v]) => [k, v.length])], board);
+  pane("board", [new Date().toDateString(), S.tasks, S.removed !== undone && S.removed, S.busy, S.due, S.first, S.noticed, S.guide, S.guide === "tick" && S.brief, S.needs.map((m) => [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined]), ui.allDone, own(ui.open), own(ui.editing).map(([k, v]) => [k, v.length])], board);
   if ($("now")) relabel($("now"), nowLine());
   $("board").classList.toggle("busy", !!S.doing);
   if (roomier.matches) pane("side", [S.folders, S.apps, S.local, lately()], side);
 }
 for (const size of [roomy, roomier]) size.addEventListener("change", () => render(true));
+let drawnOn = new Date().toDateString(); // the calendar moves on at midnight, even if nothing else happens
+setInterval(() => { if (drawnOn !== new Date().toDateString()) { drawnOn = new Date().toDateString(); render(); } }, 60000);
 
 /* ---------- the menu and the settings ---------- */
 

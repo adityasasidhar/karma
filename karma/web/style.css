@@ -184,24 +184,41 @@ pre { margin: 0 0 12px; padding: 12px 14px; max-height: 260px; overflow: auto; b
 #side, #board { display: none; }
 .wide, .setting { --sky: radial-gradient(70% 420px at 50% 0, #ffb57a 0%, rgba(255, 196, 150, .5) 42%, rgba(255, 220, 190, 0) 100%), linear-gradient(#c6cfff 0, #e9ecff 460px, #e4e8ff); }
 :root[data-theme="dark"] :is(.wide, .setting) { --sky: radial-gradient(70% 420px at 50% 0, #6e3d22 0%, rgba(92, 50, 62, .65) 40%, rgba(52, 40, 88, 0) 100%), linear-gradient(#20234e 0, #10131b 520px); }
-#app.wide { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(330px, 390px); column-gap: 26px; padding-inline: 26px; background: var(--sky); }
+#app.wide { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 460px) minmax(390px, 1fr); column-gap: 26px; padding-inline: 26px; background: var(--sky); }
 .wide header { grid-area: 1 / 1; padding-inline: 4px; }
 .wide #board { grid-area: 2 / 1 / 4 / 2; }
 .wide #thread { grid-area: 1 / 2 / 3 / 3; padding-inline: 4px; }
-.wide #composer { grid-area: 3 / 2; width: 100%; margin-bottom: 24px; background: var(--sheet); box-shadow: var(--shadow); }
+.wide #composer { grid-area: 3 / 2; width: 100%; max-width: 1000px; margin-bottom: 26px; background: var(--sheet); box-shadow: var(--shadow); }
 .wide #composer:focus-within { box-shadow: inset 0 0 0 1.5px var(--line), var(--shadow); }
+.wide #thread > * { max-width: 1000px; }
 .wide .karma { font-size: 17px; }
+.wide .karma p { max-width: 52ch; }
 .wide #thread .head { padding: 9px 16px 9px 12px; gap: 10px; }
 .wide #thread .task .head > svg:first-child { width: 36px; height: 36px; }
 .wide #thread .head b { font-size: 16.5px; }
-.wide #board { display: block; margin: 8px 0 24px; overflow-y: auto; border-radius: 30px; background: var(--sheet); box-shadow: var(--shadow); container-type: inline-size; }
+.wide #board { display: block; margin: 8px 0 26px; overflow-y: auto; border-radius: 30px; background: var(--sheet); box-shadow: var(--shadow); container-type: inline-size; }
 .wide #board::after { content: ""; position: sticky; bottom: 0; display: block; height: 34px; margin-top: -34px; background: linear-gradient(transparent, var(--sheet)); pointer-events: none; }
 .sheet { --edge: 38px; position: relative; max-width: 860px; min-height: 100%; margin-inline: auto; padding: 34px var(--edge) 38px; }
 .sheet > .leaving { left: var(--edge); width: calc(100% - 2 * var(--edge)); }
 .sheet h2 { margin: 0; font: 600 34px/1.1 Eczar, serif; text-wrap: balance; }
 .sheet > p { max-width: 46ch; margin: 10px 0 0; font-size: 17px; }
-.bare { display: flex; flex-direction: column; justify-content: center; padding-bottom: 72px; }
+.bare { display: flex; flex-direction: column; justify-content: center; }
+.sheet.bare > * { width: 100%; max-width: 420px; margin-inline: auto; } /* one block, so every row starts and ends alike */
+.bare > .row { flex-direction: column; }
+.bare .top { justify-content: space-between; gap: 20px; margin-bottom: 24px; }
+.bare .top .idle { margin: 0 0 0 -13px; }
+.bare .top .idle svg { display: block; width: 180px; height: 180px; }
+.bare .calendar { margin: 0 -7px 0 0; } /* the digits sit inside their cells */
 .idle { margin: 6px 0 18px -11px; }
+.top { display: flex; align-items: center; gap: 36px; }
+.top .idle { flex: none; }
+.calendar { flex: 0 1 220px; margin-bottom: 18px; text-align: center; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.calendar b { display: block; margin-bottom: 6px; font-size: 15.5px; font-weight: 600; }
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.month > * { height: 24px; display: grid; place-items: center; border-radius: 999px; }
+.month small { color: var(--mut); font-size: 12px; font-weight: 600; }
+.month .over { color: var(--mut); opacity: .6; text-decoration: line-through; }
+.month .today { background: var(--main); color: var(--on-main); font-weight: 600; }
 .sheet > p + .row { margin-top: 22px; }
 .now { display: flex; align-items: baseline; gap: 10px; max-width: none !important; }
 .now span { min-width: 0; overflow-wrap: anywhere; }
@@ -250,7 +267,7 @@ pre { margin: 0 0 12px; padding: 12px 14px; max-height: 260px; overflow: auto; b
   }
 }
 @media (min-width: 1140px) {
-  #app.wide { grid-template-columns: 236px minmax(0, 2fr) minmax(340px, 1fr); padding-inline: max(26px, (100vw - 1640px) / 2); }
+  #app.wide { grid-template-columns: 236px clamp(420px, 32vw, 620px) minmax(0, 1fr); }
   .wide header { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding-top: 26px; }
   .wide .brand { display: contents; }
   .wide h1 { grid-area: 1 / 1; font-size: 34px; }
@@ -258,7 +275,7 @@ pre { margin: 0 0 12px; padding: 12px 14px; max-height: 260px; overflow: auto; b
   .wide #places { grid-area: 2 / 1; justify-self: start; padding: 0; font-size: 15px; text-align: left; }
   .wide #pause { grid-area: 2 / 2; min-height: 34px; padding-inline: 14px; font-size: 14.5px; }
   .wide #side { grid-area: 2 / 1 / 4 / 2; display: block; overflow-y: auto; }
-  .wide #board { grid-area: 1 / 2 / 4 / 3; margin-top: 24px; }
+  .wide #board { grid-area: 1 / 2 / 4 / 3; margin-top: 26px; }
   .wide #thread { grid-area: 1 / 3 / 3 / 4; }
   .wide #composer { grid-area: 3 / 3; }
 }
