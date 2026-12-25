@@ -38,6 +38,11 @@ def show_commits(repo, commits):
     return f"New commits in {repo}:\n" + "\n".join("+" + line for line in redact(commits).splitlines())
 
 
+def show_app(name, events):
+    """What the user did in a connected app, as added lines too. Each one stays on its own line."""
+    return redact("\n".join([f"New in {name}:", *(f"+{e['text']}" + (f'. It says: "{e["more"]}"' if e["more"] else "") for e in events)]))
+
+
 def build_request(task, diff, checks):
     questions = {
         f"check_{i}": {

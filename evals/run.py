@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from evals.cases import CASES, COMMITS
+from evals.cases import APPS, CASES, COMMITS
 from karma import judge, sarvam, store
 
 
@@ -19,6 +19,7 @@ def main():
     cases = [(name, task, check, judge.make_diff(before, after, "file"), real) for name, task, check, before, after, real in CASES]
     for name, task, check, commit, before, after, real in COMMITS:
         cases.append((name, task, check, f"{judge.show_commits('site', commit)}\n\n{judge.make_diff(before, after, 'site/login.py')}", real))
+    cases += [(name, task, check, judge.show_app(app, [{"text": text, "more": more}]), real) for name, task, check, app, text, more, real in APPS]
     for name, task, check, evidence, real in cases:
         result = judge.judge(task, evidence, [check])[0]
         action = result["action"]

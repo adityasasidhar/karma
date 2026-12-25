@@ -4,7 +4,7 @@ export const PETAL = "M100 97C74 50 71 26 100 4C129 26 126 50 100 97Z";
 export let S = null; // what the laptop last told us
 export const after = []; // run after each redraw
 let offline = false;
-const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "" };
+const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, given: {}, signing: false };
 
 /* ---------- building blocks ---------- */
 
@@ -60,8 +60,9 @@ function fullBloom(task) {
   return h("div", { class: "flower" }, svg);
 }
 export const pill = (text, onclick, main = false, extra = {}) => h("button", { type: "button", class: main ? "pill main" : "pill", onclick, ...extra }, text);
-const glass = (text, onclick) => pill(text, onclick, false, { class: "pill glass" });
+const glass = (text, onclick, extra = {}) => pill(text, onclick, false, { class: "pill glass", ...extra });
 const link = (text, onclick) => h("button", { type: "button", class: "link", onclick }, text);
+const out = (text, href) => h("a", { class: "link", href, target: "_blank", rel: "noreferrer" }, text);
 const cross = (label, onclick) => h("button", { type: "button", class: "icon", "aria-label": label, onclick }, icon(ICONS.cross, 14, { "stroke-width": 2.6 }));
 const time = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const mark = (met) =>
@@ -285,7 +286,7 @@ function taskRow(task, key, startOpen) {
     const next = task.checks.find((c) => !c.met);
     body.append(h("div", { class: "mut" }, `Looking in: ${task.where}`),
       h("div", { class: "row" },
-        next && pill("Draft it for me", () => act("draft", { task: task.id, check: next.id }), true, { disabled: S.busy }),
+        next && task.drafts && pill("Draft it for me", () => act("draft", { task: task.id, check: next.id }), true, { disabled: S.busy }),
         pill("Edit checks", () => { ui.editing[key] = task.checks.map((c) => ({ id: c.id, text: c.text })); render(); }),
         pill("Delete task", () => act("delete", { task: task.id }))));
   }
@@ -349,10 +350,70 @@ function sentCard() {
 }
 function placesCard(m) {
   if (ui.adding === m.id) return folderCard(false);
+  const app = S.local && connecting(m);
+  if (app) return connectCard(m, app);
   return h("div", { class: "card pad" }, S.folders.map((f) =>
     h("label", { class: "pick line" }, h("span", {}, f.label, f.full && h("span", { class: "mut" }, " Too many files to follow the deepest ones")), h("input", { type: "checkbox", checked: f.on, onchange: () => act("toggle_folder", { path: f.path }) }))),
+    S.apps.map((a) => appRow(m, a)),
     S.local && S.notify.able && h("label", { class: "pick line" }, h("span", {}, "Desktop notifications"), h("input", { type: "checkbox", checked: S.notify.on, onchange: () => act("notify") })),
     S.local && h("div", { class: "row" }, pill("Add a folder", () => { ui.adding = m.id; ui.picked = ui.browse = null; render(); })));
+}
+
+function dueCard() {
+  if (!S.due.length) return h("div", { class: "card pad mut" }, "Nothing is waiting any more.");
+  return h("div", { class: "card pad" }, S.due.map((d) => h("div", { class: "line app", "data-row": `due${d.item}` },
+    h("span", {}, h("b", {}, d.name), h("span", { class: "mut" }, [d.where, d.when && `${d.late ? "was due" : "due"} ${d.when}`].filter(Boolean).join(", "))),
+    d.added ? h("span", { class: "mut" }, "On your list") : glass("Add", () => act("track", { item: d.item })))));
+}
+
+/* ---------- connected apps ---------- */
+
+const SEES = { gmail: "Email you send", github: "Pull requests, issues, reviews and pushes", moodle: "Assignments and quizzes" };
+const TOKEN = "https://github.com/settings/personal-access-tokens/new?name=Karma&description=Lets+Karma+see+what+you+finished.+Read-only.&contents=read&issues=read&pull_requests=read&statuses=read&actions=read&expires_in=90";
+const connecting = (m) => { const app = S.apps.find((a) => a.id === (ui.connect[m.id] ?? m.app)); return app && (!app.connected || app.refused) ? app : null; };
+const openApp = (m, id) => { ui.connect[m.id] = id; ui.given = {}; ui.notice = ""; render(); };
+function appRow(m, a) {
+  const again = a.refused && S.local && glass("Connect again", () => openApp(m, a.id));
+  if (!a.connected) return h("div", { class: "line app" }, h("span", {}, a.name, h("span", { class: "mut" }, SEES[a.id])), S.local && glass("Connect", () => openApp(m, a.id), { "aria-label": `Connect ${a.name}` }));
+  return h("div", { class: "line app" }, h("span", {}, a.name, h("span", { class: "mut" }, a.trouble || a.who)),
+    again || (S.local && glass("Disconnect", () => act("disconnect", { app: a.id }), { "aria-label": `Disconnect ${a.name}` })),
+    h("label", { class: "tick" }, h("input", { type: "checkbox", "aria-label": `Look in ${a.name}`, checked: a.on, onchange: () => act("toggle_app", { app: a.id }) })));
+}
+function connectCard(m, app) {
+  const field = (name, label, extra = {}) => h("input", { class: "field", "aria-label": label, placeholder: label, autocomplete: "off", autocapitalize: "none", spellcheck: "false", value: ui.given[name] ?? "", oninput: (e) => { ui.given[name] = e.target.value; }, ...extra });
+  const small = (...text) => h("div", { class: "mut" }, ...text);
+  const secret = { type: "password", autocomplete: "new-password" };
+  const connect = async (given) => {
+    ui.signing = true;
+    render();
+    const done = await act("connect", { app: app.id, given });
+    ui.signing = false;
+    if (done) { ui.connect[m.id] = ""; ui.given = {}; }
+    render();
+  };
+  const parts = {
+    gmail: () => [
+      h("div", {}, "Make an app password for Karma in your Google Account, then paste it here. Your account needs 2-Step Verification for this."),
+      out("Open Google's app passwords", "https://myaccount.google.com/apppasswords"),
+      field("address", "Gmail address", { type: "email" }), field("password", "App password, 16 letters", secret),
+      small("Karma opens only your Sent folder, and only to read. The app password itself could do more, so it stays on this laptop, and you can remove it in your Google Account at any time."),
+    ],
+    github: () => [
+      app.gh && h("div", { class: "stack" }, h("div", {}, "This laptop has GitHub's gh command. If you're signed in there, Karma can use that. It could do more than read, but Karma only reads."), h("div", { class: "row" }, pill("Use my gh sign-in", () => connect({ gh: true }), true, { disabled: ui.signing }))),
+      h("div", {}, app.gh ? "Or make a token that can only read, and paste it here." : "Make a token that can only read, and paste it here."),
+      out("Make a read-only token on GitHub", TOKEN),
+      small('Under "Repository access", pick the repositories you work in.'),
+      field("token", "GitHub token", secret), small("It's saved only on this laptop."),
+    ],
+    moodle: () => [
+      h("div", {}, "Sign in the way you do in Moodle's own app."),
+      field("site", "Moodle address, such as moodle.college.edu", { type: "url", inputmode: "url" }), field("user", "Username"), field("password", "Password", secret),
+      small("Karma swaps your password for a key and doesn't keep it. If your college signs you in through Google or a page of its own, this won't work."),
+    ],
+  }[app.id]();
+  return h("form", { class: "card pad", novalidate: true, onsubmit: (e) => { e.preventDefault(); if (!ui.signing) connect({ ...ui.given }); } },
+    h("h2", {}, `Connect ${app.name}`), parts,
+    h("div", { class: "row" }, h("button", { type: "submit", class: app.gh ? "pill" : "pill main", disabled: ui.signing }, ui.signing ? "Connecting" : "Connect"), pill("Cancel", () => openApp(m, ""), false, { disabled: ui.signing })));
 }
 
 /* ---------- key and folders ---------- */
@@ -395,7 +456,7 @@ const HELP = () => [
   ["I tick it off, with proof", "A file you saved or a commit has to show it's done. If I'm not sure, I ask."],
   ["I can draft what's missing", "Once part of a task is done. It goes in your file only when you tap Add, or clearly say yes out loud."],
   canRecord && ["You can just talk", "Tap the wave beside the mic, and cut in whenever you like."],
-  ["I only look in the folders you pick", "I can't see websites, email or calls. For those, open the task and tap Mark done."],
+  ["I only look where you let me", "In the folders you pick, and in Gmail, GitHub and Moodle if you connect them. For anything else, open the task and tap Mark done."],
 ].filter(Boolean);
 export function build(m) {
   if (m.role === "user") return h("div", { class: "me" }, h("span", {}, m.text));
@@ -410,10 +471,11 @@ export function build(m) {
       pill("Yes, it's done", () => act("answer", { message: m.id, yes: true }), true), pill("Not yet", () => act("answer", { message: m.id, yes: false }))));
     case "sent": return talk(m.text, sentCard());
     case "places": return talk(m.text, placesCard(m));
+    case "due": return talk(m.text, dueCard());
     case "examples": return talk(m.text, tries("Update my resume", "Finish my README"));
     case "help": return talk(m.text, h("div", { class: "stack" },
       h("div", { class: "card pad" }, HELP().map(([what, more]) => h("div", {}, h("b", {}, what), h("div", { class: "mut" }, more)))),
-      S.started && tries("Update my resume", "Finish my README", "What's on my list?")));
+      S.started && tries("Update my resume", "What's on my list?", S.due.length ? "What's due?" : "Connect an app")));
     default: return talk(m.text, null, m.error);
   }
 }
@@ -425,9 +487,10 @@ export function depends(m) {
   if (m.kind === "list") return [m, S.tasks, S.removed, S.busy, own, edits];
   if (["task", "finished", "ask"].includes(m.kind)) return [m, S.tasks.find((t) => t.id === m.task), S.removed, S.busy, own, edits];
   if (m.kind === "suggestion") return [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined];
-  if (m.kind === "help") return [m, S.started];
+  if (m.kind === "help") return [m, S.started, !!S.due.length];
+  if (m.kind === "due") return [m, S.due];
   if (m.kind === "sent") return [m, S.sent.map((x) => x.id), ui.sent];
-  if (m.kind === "places") return [m, S.folders, S.notify, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
+  if (m.kind === "places") return [m, S.folders, S.apps, S.notify, connecting(m)?.id, ui.signing, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
   return m;
 }
 function setup() {
@@ -478,7 +541,7 @@ function render(force = false) {
   gone.forEach((place) => place?.());
   settle(rows, spots);
 
-  const on = S.folders.filter((f) => f.on).length;
+  const on = [...S.folders, ...S.apps].filter((x) => x.on).length;
   relabel($("status"), offline ? (S.local ? "Karma isn't running" : "Laptop asleep or offline")
     : !S.started ? "Not watching yet" : S.paused ? "Paused" : !on ? "Not watching"
     : S.local ? `Watching ${on} ${on === 1 ? "place" : "places"}` : "Laptop connected");

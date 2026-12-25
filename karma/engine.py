@@ -9,9 +9,11 @@ import re
 import tempfile
 import threading
 import time
+from collections import Counter
+from datetime import date
 from pathlib import Path
 
-from . import files, judge, notify, sarvam
+from . import apps, files, judge, notify, sarvam
 from .store import key_of
 
 TICK_EVERY = 1.5  # seconds between looks at the disk
@@ -37,8 +39,8 @@ CHECKS_SCHEMA = {
     },
 }
 CHECKS_PROMPT = (
-    "You turn a to-do into a short checklist that a program can verify by looking only at changes to the user's files "
-    "and their git commit messages. Reply in English.\n"
+    "You turn a to-do into a short checklist that a program can verify by looking only at changes to the user's files and their git commit messages. "
+    "Reply in English.\n"
     "is_task: false for greetings, thanks, questions or chat; true for anything the user wants to get done.\n"
     "about_karma: true only when the user asks what you are, what you can do or how you work, in any language. You are Karma, "
     "an app that watches the user's files and ticks off their to-dos.\n"
@@ -53,6 +55,28 @@ CHECKS_PROMPT = (
     '"Finish the survey summary" gives the check "Survey summary is finished".\n'
     '"Fix the crash on startup and commit it" gives checks "Startup crash is fixed" and "Fix is committed".'
 )
+ONLY_FILES = "a program can verify by looking only at changes to the user's files and their git commit messages. "
+WITH_APPS = "a program can verify by looking only at changes to the user's files, their git commit messages, and these: {}. "
+PLACES = {  # what the prompt says about each connected app, with an example
+    "gmail": ("gmail (emails the user sends)", '"Send Meera the budget" gives the check "Budget is emailed to Meera" and place gmail.'),
+    "github": ("github (their pull requests, issues, reviews and pushes)", '"Get my parser PR merged" gives the check "Parser pull request is merged" and place github.'),
+    "moodle": ("moodle (assignments and quizzes they hand in)", '"Turn in the physics lab" gives the check "Physics lab is submitted" and place moodle.'),
+}
+
+
+def checks_request(connected):
+    """The prompt and the shape of the answer. Both only mention the apps that are connected."""
+    if not connected:
+        return CHECKS_PROMPT, CHECKS_SCHEMA
+    prompt = CHECKS_PROMPT.replace(ONLY_FILES, WITH_APPS.format("; ".join(PLACES[name][0] for name in connected))).replace(
+        "each something visible in a changed file.", "each something visible in one of those places.").replace(
+        "the user's files and ticks", "the user's files and apps and ticks")
+    prompt += "\nplace: where the proof will show up. files for anything they write, make, fix or commit, anywhere if it needs more than one place, or else the app.\n" + "\n".join(PLACES[name][1] for name in connected)
+    schema = {**CHECKS_SCHEMA, "required": [*CHECKS_SCHEMA["required"], "place"],
+              "properties": {**CHECKS_SCHEMA["properties"], "place": {"type": "string", "enum": ["files", "anywhere", *connected]}}}
+    return prompt, schema
+
+
 LINE_PROMPT = (
     "You help someone finish a file. One thing is still missing from it. Write only that missing thing, as 1 to 4 new "
     "lines that match the file's format. Do not repeat anything already in the file, and do not repeat a heading that "
@@ -72,6 +96,7 @@ LINK = re.compile(r"https?://[^\s)<>\"'`]+")
 LISTS = r"(list|tasks|to-?dos?|to-?do list|task list)"
 HEY = r"((hi|hey|hello|ok|okay|so)\b[ ,.!]*)?(karma\b[ ,.!]*)?"
 IT = r"(you|karma|it|this|this app|this thing)"
+APP = r"(gmail|google mail|e-?mail|git ?hub|moodle|apps?)"
 QUESTIONS = {
     "proof": [r"why", r"why (did|do|is|was|are|have|has|didn't|isn't|haven't)\b.*", r"(the |your )?proof", r"how do you know\b.*",
               r"(show|give) me (the |your |some )?proof\b.*", r"(what's|what is|where's|where is) (the |your )?proof\b.*"],
@@ -81,6 +106,10 @@ QUESTIONS = {
              r"show me what you('ve| have)? (sent|shared)\b.*"],
     "places": [r"(add|change|pick|choose|edit|manage|show|remove)( me| a| my| the| your| another| more| new| watched)* folders?",
                r"(where|which folders|what folders) (do|can|may|are) you (look|see|watch|looking|watching)( at| in)?"],
+    "apps": [rf"(connect|link|disconnect|reconnect|add)( to| with| me to| my| your| the| an?)* {APP}( account)?( to (you|karma|this))?", r"(my |the )?(connections|connected apps)",
+             rf"can (you|i) connect( to| with| my)* {APP}", r"(which|what) apps (can|do|are) you\b.*"],
+    "due": [r"what(s|'s| is| are)( my)? (due|deadlines?|assignments?)( now| today| tomorrow| soon| next| this week)?", "(show me |any |my |upcoming )*(deadlines|assignments|homework|due dates)( due)?( today| tomorrow| soon| this week)?",
+            r"(what|which) (assignments|quizzes|homework|deadlines|issues|reviews)( do i have| are| is)?( due| left| pending| waiting)?( for me)?( now| today| tomorrow| soon| this week)?"],
     "help": [HEY + form for form in (
         r"help( me)?( out)?", r"(can|could) you help( me)?( out)?", r"how (can|do|could) you help( me)?",
         rf"what (else )?(can|do|does|could) {IT} (actually |even )?do( for me| here| exactly)?", rf"(tell|show) me what {IT} (can )?do(es)?",
@@ -115,6 +144,18 @@ def wanted(text, checks):
     """The checks worth keeping. One about a commit nobody mentioned would keep a task from ever finishing."""
     checks = [str(c).strip()[:120] for c in checks if str(c).strip()]
     return ((checks if COMMIT.search(text) else [c for c in checks if not COMMIT.search(c)]) or checks)[:4]
+
+
+def app_in(text):
+    """The app someone names, if any."""
+    said = text.lower().replace(" ", "")
+    return next((name for name, forms in {"gmail": ("mail",), "github": ("github",), "moodle": ("moodle",)}.items() if any(f in said for f in forms)), "")
+
+
+def day(at):
+    """A day as people say it."""
+    days = (date.fromtimestamp(at) - date.today()).days
+    return {-1: "yesterday", 0: "today", 1: "tomorrow"}.get(days) or time.strftime("%a ", time.localtime(at)) + time.strftime("%d %b", time.localtime(at)).lstrip("0")
 
 
 def inside(path, folder):
@@ -179,6 +220,7 @@ class Karma:
         self.stop = threading.Event()
         self.live = None  # the voice conversation going on, if any
         self.here = threading.local()
+        self.apps = apps.Apps(self)
 
     # ---------- small helpers ----------
 
@@ -236,6 +278,9 @@ class Karma:
         return None
 
     def label(self, path):
+        if path.startswith("@"):
+            name = path[1:]
+            return self.apps.all[name].name + ("" if name in self.apps.on() else " (not connected)")
         root = self.root_of(path)
         if not root:
             return os.path.basename(path)
@@ -256,6 +301,9 @@ class Karma:
                 self.touch()
 
         threading.Thread(target=run, daemon=True).start()
+
+    def unfinished(self):
+        return [t for t in self.state["tasks"] if not all(c["met"] for c in t["checks"])]
 
     # ---------- what the user can do ----------
 
@@ -322,6 +370,10 @@ class Karma:
                 self.show_places("And this is where I may look:")
             elif asked == "places":
                 self.show_places()
+            elif asked == "apps":
+                self.show_places("I only ever read from Gmail, GitHub and Moodle. Connect the ones you use:", app=app_in(text))
+            elif asked == "due":
+                self.in_background(self.show_due)
             elif re.fullmatch(r"(thanks|thank you|thx|ok|okay|nice|great|cool|hi|hello|hey)[\s!.]*", low):
                 self.say("Anytime." if low[0] in "tognc" else "Hi. What do you need to get done?")
             else:
@@ -339,10 +391,63 @@ class Karma:
     def show_help(self):
         self.say("Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.", kind="help")
 
-    def show_places(self, text="This is where I may look:"):
+    def show_places(self, text="This is where I may look:", **extra):
         with self.lock:
             self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "places"]
-            self.say(text, kind="places")
+            self.say(text, kind="places", **extra)
+
+    def show_due(self):
+        """What waits for the user in their apps."""
+        on = [self.apps.all[name].name for name in self.apps.on() if name != "gmail"]
+        if not on:
+            self.show_places("Connect GitHub or Moodle, and I can show you what's waiting there.")
+            return
+        self.apps.look_now()
+        with self.lock:
+            troubles = [self.state["apps"][name]["trouble"] for name in self.apps.on() if self.state["apps"][name]["trouble"]]
+            self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "due"]
+            if self.apps.due():
+                self.say(" ".join([*troubles, "This is waiting for you. Tap Add and I'll tick it off once it's done."]), kind="due")
+            else:
+                self.say(" ".join(troubles) or f"Nothing is waiting for you on {listed(on)}.")
+
+    def connect(self, name, given):
+        """Sign in to an app. What it needs is checked by using it, and only then kept."""
+        try:
+            self.apps.connect(name, given)
+        except apps.Trouble as error:
+            raise Problem(str(error)) from error
+        app = self.apps.all[name]
+        with self.lock:
+            self.say(f"{app.name} is connected. {app.says}")
+            if self.state["apps"][name]["due"]:
+                self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "due"]
+                self.say("This is waiting for you there. Tap Add and I'll tick it off once it's done.", kind="due")
+
+    def disconnect(self, name):
+        try:
+            self.apps.disconnect(name)
+        except apps.Trouble as error:
+            raise Problem(str(error)) from error
+
+    def track(self, item):
+        """Put something that waits in an app on the list. No plan is needed, because the app itself says when it's done."""
+        with self.lock:
+            due = next((d for d in self.apps.due() if d["item"] == item), None)
+            if not due:
+                raise Problem("That one is no longer waiting for you.")
+            if any(c.get("item") == item for t in self.state["tasks"] for c in t["checks"]):
+                raise Problem("That one is already on your list.")
+            task = self.add_task(due["name"], [{**self.new_check(due["check"]), "item": item}], "@" + due["app"])
+            task["due"] = due["at"]
+            self.say(f"I'm watching for it. {self.apps.all[due['app']].name} will tell me when it's done.", kind="task", task=task["id"])
+            return task
+
+    def add_task(self, name, checks, target):
+        task = {"id": self.store.new_id(), "name": name, "target": target, "created": time.time(), "checks": checks, "judged": "", "heads": {}, "changed_at": 0}
+        self.baseline(task)
+        self.state["tasks"].append(task)
+        return task
 
     def show_proof(self, question):
         tasks = self.state["tasks"]
@@ -357,7 +462,9 @@ class Karma:
         """Ask Sarvam 105B what 'done' looks like, then let the user correct it."""
         safe = judge.redact(text)
         self.store.log_sent("Sarvam 105B", "Your message", "To work out what done looks like", safe)
-        plan = sarvam.write_json(CHECKS_PROMPT, safe, "plan", CHECKS_SCHEMA)
+        connected = self.apps.on()
+        prompt, schema = checks_request(connected)
+        plan = sarvam.write_json(prompt, safe, "plan", schema)
         checks = wanted(text, plan.get("checks", []))
         if not plan.get("is_task"):
             if plan.get("about_karma"):
@@ -368,6 +475,9 @@ class Karma:
         found = [path for root in self.roots() for path in self.walk(root).files]
         options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, found)]
         options.append({"path": "*", "label": "Anywhere I can look"})
+        options += [{"path": f"@{name}", "label": self.apps.all[name].name} for name in connected]
+        first = {"files": options[0]["path"], "anywhere": "*"}.get(plan.get("place", "files"), f"@{plan.get('place')}")
+        options.sort(key=lambda o: o["path"] != first)  # the likeliest place first
         self.say("Here's what I'll look for. I'll tick it myself once I find proof of all of these.", kind="draft",
                  name=str(plan.get("name") or text).strip()[:80], checks=checks or [""], options=options)
 
@@ -375,16 +485,13 @@ class Karma:
         checks = [c.strip()[:120] for c in checks if c.strip()][:8]
         if not checks:
             raise Problem("Add at least one check, so I know what to look for.")
-        if target != "*" and not self.root_of(target):
+        if target != "*" and not self.root_of(target) and target.removeprefix("@") not in self.apps.on():
             raise Problem("I'm not allowed to look there.")
         with self.lock:
             draft = next((m for m in self.state["messages"] if m["id"] == message_id and m.get("kind") == "draft"), None)
             if not draft:
                 raise Problem("That task was already added or dropped.")
-            task = {"id": self.store.new_id(), "name": name.strip()[:80] or draft["name"], "target": target, "created": time.time(),
-                    "checks": [self.new_check(c) for c in checks], "judged": "", "heads": {}, "changed_at": 0}
-            self.baseline(task)
-            self.state["tasks"].append(task)
+            task = self.add_task(name.strip()[:80] or draft["name"], [self.new_check(c) for c in checks], target)
             draft.update(kind="task", text="", task=task["id"])
             self.say("I'm watching for it. You don't need to tell me when you're done.")
 
@@ -491,7 +598,7 @@ class Karma:
         """What this task may be judged on right now: files as path -> (mtime, size), and git repositories."""
         if task["target"] != "*":
             root = self.root_of(task["target"])
-            if not root:
+            if not root:  # switched off, or an app
                 return {}, []
             # The file itself, plus exports of it beside it, such as resume.pdf for resume.md.
             near = files.walk(os.path.dirname(task["target"]), deep=False).files
@@ -505,6 +612,15 @@ class Karma:
             found.update(walked[root].files)
             repos.update(walked[root].repos)
         return found, sorted(repos)
+
+    def done_in_apps(self, task):
+        """What the user did in connected apps since this task began, as far as it may matter for it."""
+        with self.lock:
+            found = [e for name in self.apps.on() if task["target"] in ("*", f"@{name}") for e in self.state["apps"][name]["events"] if e["at"] >= task["created"]]
+            if task["target"] == "*":  # most email has nothing to do with the task, so that stays here
+                about = files.words(" ".join([task["name"], *(c["text"] for c in task["checks"])])) - {"email", "emailed", "mail", "send", "sent", "subject", "attached", "gmail", "com"}
+                found = [e for e in found if e["app"] != "gmail" or about & files.words(e["text"] + " " + e["more"])]
+        return sorted(found, key=lambda e: -e["at"])[:40]
 
     def baseline(self, task):
         """Remember how things look now, so only work done from here on counts."""
@@ -612,6 +728,11 @@ class Karma:
             if made:
                 commits.append(judge.show_commits(os.path.basename(repo), made))
                 changes.append({"path": repo, "name": "commit " + made.split()[0], "added": made.splitlines(), "binary": False, "at": time.time()})
+        for name, app in self.apps.all.items():
+            did = [e for e in self.done_in_apps(task) if e["app"] == name]
+            if did:
+                commits.append(judge.show_app(app.name, did))
+                changes += [{"path": "", "name": app.name, "added": [f"{e['text']} {e['more']}"], "binary": False, "at": e["at"], "note": e["text"], "app": name} for e in did]
         return "\n\n".join(commits + parts)[:MAX_EVIDENCE], changes  # commits first: they're short, and long diffs get cut
 
     @staticmethod
@@ -636,9 +757,9 @@ class Karma:
     def look(self):
         """One pass over the disk. Judges tasks whose files changed and then went quiet."""
         with self.lock:
-            if not self.state["started"] or self.state["paused"] or not self.roots():
+            if not self.state["started"] or self.state["paused"] or not (self.roots() or self.apps.on()):
                 return
-            tasks = [t for t in self.state["tasks"] if not all(c["met"] for c in t["checks"])]
+            tasks = self.unfinished()
         walked, marks, cost = {}, {}, 0.0
         for task in tasks:
             if self.stop.is_set():
@@ -647,7 +768,9 @@ class Karma:
             if task["target"] not in marks:  # tasks that look in the same place share one look
                 now, repos = self.sight(task, walked)
                 marks[task["target"]] = hashlib.sha256(repr((sorted(now.items()), [files.git_head(r) for r in repos])).encode()).hexdigest()
-            mark = marks[task["target"]]
+            mark, did = marks[task["target"]], self.done_in_apps(task)
+            if did:
+                mark = hashlib.sha256(repr((mark, sorted(e["id"] for e in did))).encode()).hexdigest()
             cost += time.monotonic() - began
             self.rest = min(MAX_REST, max(TICK_EVERY, cost / MAX_LOAD))
             before = self.seen.get(task["id"])
@@ -668,10 +791,16 @@ class Karma:
         if not evidence:
             task["judged"] = mark
             return
-        lines = sum(len(c["added"]) for c in changes)
-        what = plural(lines, "changed line") if lines else plural(len(changes), "changed file name")
-        self.store.log_sent("Prism", what, f'To check "{task["name"]}"', evidence)
-        results = judge.judge(task["name"], evidence, [c["text"] for c in unmet])
+        settled = {e["item"]: e for e in reversed(self.done_in_apps(task)) if e["item"]}
+        ask = [c for c in unmet if not c.get("item")]  # for the others the app's own word is enough
+        judged = {}
+        if ask:
+            lines, counts = sum(len(c["added"]) for c in changes if not c.get("app")), Counter(c["app"] for c in changes if c.get("app"))
+            what = [plural(lines, "changed line")] * bool(lines) + [f"{plural(n, 'thing')} you did in {self.apps.all[name].name}" for name, n in counts.items()]
+            self.store.log_sent("Prism", listed(what or [plural(len(changes), "changed file name")]), f'To check "{task["name"]}"', evidence)
+            judged = {c["id"]: r for c, r in zip(ask, judge.judge(task["name"], evidence, [c["text"] for c in ask]))}
+        sure = {c["id"]: {"probability": 1.0, "action": "tick"} for c in unmet if c.get("item") in settled}
+        results = [judged.get(c["id"]) or sure.get(c["id"]) or {"probability": 0.0, "action": "watch"} for c in unmet]
         with self.lock:
             if task not in self.state["tasks"]:
                 return
@@ -683,12 +812,14 @@ class Karma:
                 if check["met"] or check not in task["checks"]:
                     continue
                 if action == "tick":
-                    check.update(met=True, by="karma", proof=self.proof(check, changes))
+                    seen = settled.get(check.get("item"))
+                    check.update(met=True, by="karma", proof=f"{self.apps.all[seen['app']].name}: {seen['text'][0].lower()}{seen['text'][1:]}, {clock(seen['at'])}" if seen else self.proof(check, changes))
                     ticked.append(check)
                 elif action == "ask" and time.time() - check.get("asked", 0) > ASK_AGAIN:
                     check["asked"] = time.time()
-                    self.say(f'I saw changes in {changes[0]["name"]}, but I\'m not sure. Is "{check["text"]}" done?', kind="ask", task=task["id"], check=check["id"])
-                    news = (f'Is "{check["text"]}" done?', f'I saw changes for "{task["name"]}", but I\'m not sure. Open Karma to answer.', True)
+                    saw = "something new" if changes[0].get("app") else "changes"
+                    self.say(f'I saw {saw} in {changes[0]["name"]}, but I\'m not sure. Is "{check["text"]}" done?', kind="ask", task=task["id"], check=check["id"])
+                    news = (f'Is "{check["text"]}" done?', f'I saw {saw} for "{task["name"]}", but I\'m not sure. Open Karma to answer.', True)
             if ticked and self.celebrate(task):
                 news = (f"Finished: {task['name']}", ticked[-1]["proof"])
             elif ticked:
@@ -703,7 +834,7 @@ class Karma:
     def tell(self, title, text, ask=False):
         """News the user didn't ask for: spoken if they're in live mode, a desktop notification if not."""
         told = f"{title} {text.removesuffix(' Open Karma to answer.')}" if ask else f"{title}. {text}"
-        if self.live and self.live.news(f'They worked on their files, and you noticed. This is the message about it, written to them: "{told}" ' + ("Ask them." if ask else "Tell them, and don't ask anything.")):
+        if self.live and self.live.news(f'They got some work done, and you noticed. This is the message about it, written to them: "{told}" ' + ("Ask them." if ask else "Tell them, and don't ask anything.")):
             return
         if self.state["notify"]:
             notify.send(title, text)
@@ -892,6 +1023,7 @@ class Karma:
     # ---------- the loop ----------
 
     def run(self):
+        self.apps.start()
         while not self.stop.wait(self.rest):
             try:
                 self.look()
@@ -919,11 +1051,13 @@ class Karma:
                     status = "Finished"
                 elif met:
                     status = f"{met} of {len(t['checks'])} done"
+                elif t.get("due"):
+                    status = f"Due {day(t['due'])}"
                 else:
                     status = f"Not started for {plural(days, 'day')}" if days >= 2 else "Watching"
                 tasks.append({
                     "id": t["id"], "name": t["name"], "status": status, "met": met,
-                    "where": "Anywhere I can look" if t["target"] == "*" else self.label(t["target"]),
+                    "where": "Anywhere I can look" if t["target"] == "*" else self.label(t["target"]), "drafts": not t["target"].startswith("@"),
                     "checks": [{"id": c["id"], "text": c["text"], "met": c["met"], "proof": c["proof"] or "Nothing seen yet"} for c in t["checks"]],
                 })
             hidden = ("before", "result", "path", "at")
@@ -936,6 +1070,9 @@ class Karma:
                 "version": self.version, "key": sarvam.has_key() and not sarvam.rejected, "rejected": sarvam.rejected, "busy": self.busy > 0, "trouble": self.trouble,
                 "started": self.state["started"], "paused": self.state["paused"],
                 "folders": [{**f, "label": files.nice(f["path"]), "full": self.full.get(f["path"], False)} for f in self.state["folders"]],
+                "apps": self.apps.view(),
+                "due": [{**d, "when": day(d["at"]) if d["at"] else "", "late": 0 < d["at"] < time.time(), "added": any(c.get("item") == d["item"] for t in self.state["tasks"] for c in t["checks"])}
+                        for d in self.apps.due()[:20]],
                 "tasks": tasks, "messages": self.state["messages"][-80:],
                 "suggestions": suggestions, "notify": {"able": notify.able(), "on": self.state["notify"]},
                 "removed": removed["task"]["name"] if removed else "",

@@ -13,6 +13,7 @@ class Fake(BaseHTTPRequestHandler):
     seen = []
     line = {"text": "- Maintainer, Docling", "after": "## Open source"}
     lines = []  # answers to give first, before falling back to line
+    place = "files"  # where it thinks the proof will be, when apps are connected
     refuse = False  # answer as if the key were wrong
     replies = []  # what the talking model says next: text, or a list of (tool, arguments)
     chats = []  # every request to it
@@ -112,6 +113,8 @@ class Fake(BaseHTTPRequestHandler):
                 content = {"is_task": False, "about_karma": True, "name": "", "checks": []}
             else:
                 content = {"is_task": True, "about_karma": False, "name": "Update my resume", "checks": ["Shows the Acme role", "Mentions the Docling work"]}
+            if "place" in body["response_format"]["json_schema"]["schema"]["properties"]:
+                content["place"] = self.place
             reply = {"choices": [{"message": {"content": json.dumps(content)}}]}
         else:
             reply = {"transcript": "Update my resume"}

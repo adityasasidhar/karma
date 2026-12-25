@@ -7,7 +7,7 @@
 **The to-do list you never have to update.**
 
 Tell Karma what you need to do, then just do it.<br>
-It watches the folders you choose, notices when the work is finished, ticks it off and shows you the proof.
+It watches the folders and apps you choose, notices when the work is finished, ticks it off and shows you the proof.
 
 [![Tests](https://github.com/adityasasidhar/karma/actions/workflows/tests.yml/badge.svg)](https://github.com/adityasasidhar/karma/actions/workflows/tests.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
@@ -17,7 +17,7 @@ It watches the folders you choose, notices when the work is finished, ticks it o
 
 *Built for the Sarvam Year-End Hackathon, in the Stop Procrastinating track.*
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Live mode](#live-mode) · [Privacy](#what-leaves-your-laptop) · [Testing](#testing) · [Limits](#limits)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Live mode](#live-mode) · [Connect your apps](#connect-your-apps) · [Privacy](#what-leaves-your-laptop) · [Testing](#testing) · [Limits](#limits)
 
 </div>
 
@@ -41,7 +41,7 @@ It watches the folders you choose, notices when the work is finished, ticks it o
 Keeping a to-do list is a chore of its own. You finish something, forget to tick it, and the list slowly turns into fiction. Karma looks at the work itself, so the list stays true without you touching it.
 
 - **It ticks only on evidence.** A typo fix, a `TODO`, a plan to do it later or a heading with nothing under it shouldn't count.
-- **It shows its proof.** Every tick names the file or commit, the time and, where it can, the line that did it.
+- **It shows its proof.** Every tick names the file, commit, email or assignment, the time and, where it can, the line that did it.
 - **It helps with the last bit.** When some of a task is done, it drafts the next missing piece, and writes it only when you tap Add or clearly say yes.
 - **You can just talk.** Tap the wave for a spoken conversation, and cut in whenever you like.
 - **You stay in charge.** Overrule any tick, and Karma asks before it ticks that check again.
@@ -112,6 +112,8 @@ Got one wrong? Tap **That's wrong**. To add a folder, switch one off or turn off
 | "Why did you tick the resume one?" | The proof |
 | "What have you sent?" | The latest requests to Sarvam |
 | "Add a folder" | Where it may look |
+| "Connect Gmail" | How to connect an app |
+| "What's due?" | Assignments, quizzes, issues and reviews that wait for you |
 
 You can also tap the mic and say a task in an Indian language.
 
@@ -132,6 +134,24 @@ The button at the top left has four voices, three speeds and a hold-to-talk swit
 
 Saying yes is taken seriously. Before Karma writes in a file, deletes a task or ticks a check because you said so, Prism separately judges whether you really did. A "maybe" or a "yes, but" isn't enough to write in a file.
 
+### Connect your apps
+
+<img src="docs/connect.png" width="250" align="right" alt="What waits on Moodle and GitHub, each with an Add button">
+
+Not all work ends up in a file. Say *"connect an app"*, or tap **Watching** at the top. Karma only ever reads from them.
+
+| App | What Karma sees | What you need |
+|---|---|---|
+| **Gmail** | Email you send. It opens only your Sent folder | An [app password](https://myaccount.google.com/apppasswords), which needs 2-Step Verification |
+| **GitHub** | Your pull requests and their test results, issues, reviews and pushes | GitHub's `gh` command, already signed in, or a read-only token that Karma's link fills in for you |
+| **Moodle** | Assignments and quizzes, and when you hand them in | Your college's Moodle address, username and password |
+
+- **Just say it.** "Send the budget to Meera", "get my parser PR merged" or "turn in the physics lab", and Karma looks in the right app.
+- **See what's due.** Ask *"what's due?"* and tap **Add**. Those are ticked the moment GitHub or Moodle says they're done, without asking a model.
+- **A promise doesn't count.** "I'll send it tomorrow" isn't the budget, and a draft on Moodle isn't handed in.
+
+To try Moodle without a college account, use its [public demo](https://school.moodledemo.net).
+
 ### The models
 
 | Sarvam model | What it does here |
@@ -149,27 +169,30 @@ Saying yes is taken seriously. Before Karma writes in a file, deletes a task or 
 - Your messages and voice notes.
 - What changed in the folders you picked, with a few lines around each change, and new commit messages. A new file counts as all changes, unless it's a renamed or copied one.
 - For a draft, the task, the check, the file's headings and the lines you added.
-- In live mode, everything the microphone picks up while it's on, the conversation, your list with its proof, the names of your folders, and the words Karma says out loud. With the mic off, no sound leaves the page.
+- What you did in a connected app, such as *Merged pull request #12*, when a task may need it. For Gmail that's who you wrote to, the subject, the names of attachments and your first 300 characters. If a task looks anywhere, only emails that share a word with it are sent.
+- In live mode, everything the microphone picks up while it's on, the conversation, your list with its proof, what's due in your apps, the names of your folders, and the words Karma says out loud. With the mic off, no sound leaves the page.
 
-**Never read:** hidden files, links and files named like secrets.
+**Never read:** hidden files, links, files named like secrets, email you receive, and what's inside attachments.
 
 **Blanked out:** keys and passwords that Karma recognises. No filter catches everything, so **don't pick folders full of secrets**.
 
-**Stays with you:** tasks, file snapshots and your API key live in `~/.local/share/karma`. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism, Sarvam 105B and Karma's voice is there word for word, with each live conversation as one entry. Voice notes and live mode's sound are listed, but Karma doesn't keep recordings.
+**Stays with you:** tasks, file snapshots, your API key and the keys to connected apps live in `~/.local/share/karma`. Your Moodle password is swapped for a key and not kept. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism, Sarvam 105B and Karma's voice is there word for word, with each live conversation as one entry. Voice notes and live mode's sound are listed, but Karma doesn't keep recordings.
+
+**Good to know:** a Gmail app password and `gh`'s sign-in could do more than read, though Karma doesn't. Disconnecting deletes Karma's copy of a key. To cancel the key itself, remove it in your Google or GitHub account.
 
 Karma's own screen is served only to devices you paired, and only to your laptop unless you start it with `--phone`.
 
 ## Testing
 
 ```bash
-python3 -m unittest        # no key needed; uses a stand-in for Sarvam
+python3 -m unittest        # no key needed; uses stand-ins for Sarvam and the apps
 python3 -m evals.run       # uses your key: real work against fake-outs
 python3 -m evals.drafts    # uses your key: does it draft the piece that's missing?
 python3 -m evals.checks    # uses your key: do the checks match what was asked?
 python3 -m evals.live      # uses your key: ten spoken conversations, in real time
 ```
 
-`evals.run` is the important one. It puts real work next to fake-outs: typo fixes, placeholders, plans, commits that say the fix is still broken, and a file that tries to talk Karma into a tick. It fails if any fake-out gets ticked.
+`evals.run` is the important one. It puts real work next to fake-outs: typo fixes, placeholders, plans, emails that only promise, commits that say the fix is still broken, and a file that tries to talk Karma into a tick. It fails if any fake-out gets ticked.
 
 `evals.live` plays someone talking to Karma: cutting in, humming along, pausing mid-sentence, saying "I'll do it tomorrow", and switching to Hindi or Tamil. Add names, such as `python3 -m evals.live draft`, to run only those and save credits.
 
@@ -182,6 +205,7 @@ karma/
   __main__.py   starts the server and opens the window
   engine.py     tasks, watching, ticking and drafting
   files.py      what Karma may read, and git
+  apps.py       Gmail, GitHub and Moodle, only ever read
   judge.py      redaction, diffs and the Prism request
   sarvam.py     the calls to Sarvam
   live.py       live mode: who speaks when, and what Karma does for you
@@ -190,7 +214,7 @@ karma/
   store.py      one SQLite file that remembers everything
   notify.py     desktop notifications
   web/          the screen, in plain HTML, CSS and JavaScript
-tests/          unit tests and the Sarvam stand-in
+tests/          unit tests and the stand-ins
 evals/          checks against the real models
 ```
 
@@ -200,7 +224,11 @@ evals/          checks against the real models
 - If you pull other people's new commits, Karma can't tell their work from yours.
 - Karma reads text files up to 200 KB and git commits. For other files, such as PDFs, it only sees that they changed.
 - It can write in `.md`, `.markdown`, `.txt`, `.tex` and `.rst` files.
-- It sees local commits, not pull requests or test results on GitHub.
+- Without GitHub connected it sees local commits, not pull requests or test results.
+- Karma looks at Gmail and GitHub about once a minute and at Moodle every five, so a tick can take that long.
+- Moodle works if you sign in with a username and password. If your college sends you to Google or a page of its own, it doesn't yet.
+- Moodle's keys run out after a while, usually twelve weeks. Karma then asks you to connect again.
+- Changing your Google password cancels app passwords, so you'd need a new one.
 - Notifications use what your system already has. On Linux that's `notify-send`, which a few distributions leave out.
 - Live mode works on the laptop only, because phone browsers keep the microphone for encrypted pages. It uses Sarvam credits the whole time the mic is on, so the mic turns itself off after three minutes without a word.
 - Live mode has been tried in Chrome on Linux. If Karma hears itself through your speakers, use headphones or hold-to-talk.

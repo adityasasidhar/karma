@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import files
 
-EMPTY = {"folders": [], "started": False, "paused": False, "tasks": [], "messages": [], "suggestions": {}, "notify": True, "next": 1,
+EMPTY = {"folders": [], "started": False, "paused": False, "tasks": [], "messages": [], "suggestions": {}, "notify": True, "next": 1, "apps": {},
          "voice": {"name": "simran", "speed": "normal", "language": "auto", "hold": False, "last": "en-IN"}}
 
 
@@ -25,7 +25,7 @@ def key_of(text):
 
 class Store:
     def __init__(self, folder=None):
-        folder = Path(folder or home())
+        self.folder = folder = Path(folder or home())
         folder.mkdir(parents=True, exist_ok=True)
         os.chmod(folder, 0o700)
         self.lock = threading.RLock()

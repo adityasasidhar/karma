@@ -180,7 +180,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
 
         def act(self, do):
             action = do["action"]
-            if action in ("folders", "key", "notify") and not self.is_local():
+            if action in ("folders", "key", "notify", "connect", "disconnect") and not self.is_local():
                 raise Problem("Do that on your laptop.")
             if action == "say":
                 karma.hear(str(do["text"]))
@@ -195,6 +195,14 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 karma.trouble = ""
             elif action == "places":
                 karma.show_places()
+            elif action == "connect":
+                karma.connect(str(do["app"]), dict(do["given"]))
+            elif action == "disconnect":
+                karma.disconnect(str(do["app"]))
+            elif action == "toggle_app":
+                karma.apps.toggle(str(do["app"]))
+            elif action == "track":
+                karma.track(str(do["item"]))
             elif action == "notify":
                 karma.state["notify"] = not karma.state["notify"]
             elif action == "pause":
