@@ -226,6 +226,7 @@ class More(Base):
         self.assertEqual(len(shown), 13)
         for app in shown:
             self.assertTrue(app["sees"])
+            self.assertIn(app["kind"], ("Study", "Coding practice", "Code", "Planning", "Writing and email"))
             self.assertEqual(app["form"] is None, app["id"] in ("gmail", "github", "moodle"), app["id"])
         for name in (a["id"] for a in shown):
             self.assertEqual(engine.app_in(f"connect my {name}"), name)

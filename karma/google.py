@@ -158,6 +158,7 @@ class Classroom(Google):
 
 class Drive(Google):
     id, name, every = "drive", "Google Drive", 120.0
+    kind = "Writing and email"
     sees = "documents they edit in Google Drive"
     says = "I look at files you edited lately. Sarvam gets one only when a task looks in Drive, or when the two share a word."
     API = "Google Drive API"

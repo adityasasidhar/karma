@@ -19,6 +19,7 @@ TOKEN = {"name": "token", "label": "Token", "secret": True}
 
 class GitLab(App):
     id, name, every = "gitlab", "GitLab", 60.0
+    kind = "Code"
     sees = "merge requests, issues, reviews and pushes on GitLab"
     says = "I look at your merge requests, issues, reviews and pushes, and send Sarvam what's new when a task may need it."
     form = {"steps": "Make an access token with only the read_api scope, and paste it here.",
@@ -66,6 +67,7 @@ class GitLab(App):
 
 class Todoist(App):
     id, name, every = "todoist", "Todoist", 120.0
+    kind = "Planning"
     sees = "tasks they complete in Todoist"
     says = "I look at your tasks there, and send Sarvam what you complete when a task may need it."
     private = True
@@ -125,6 +127,7 @@ def finished(page):
 
 class Notion(App):
     id, name, every = "notion", "Notion", 120.0
+    kind = "Writing and email"
     sees = "pages they edit and tasks they tick off in Notion"
     says = "I look at pages edited lately and tasks ticked off. Sarvam gets a page only when a task looks in Notion, or when the two share a word."
     private = True
@@ -181,6 +184,7 @@ class Notion(App):
 
 class Kaggle(App):
     id, name, every = "kaggle", "Kaggle", 600.0
+    kind = "Coding practice"
     sees = "competition submissions on Kaggle"
     says = "I look at the competitions you entered and what you submit, and send Sarvam what's new when a task may need it."
     MOST = 6  # competitions looked at in one go

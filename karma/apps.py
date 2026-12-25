@@ -122,6 +122,7 @@ class App:
     """What every app has, unless it says otherwise."""
 
     every = 300.0
+    kind = "Study"  # which group the screen lists it under
     back = 0.0
     private = False  # its events are about more than work, so with no app named only the ones that share a word go out
     proves = True  # its own word is enough to tick what waits there
@@ -161,7 +162,7 @@ def readable(raw):
 class Gmail(App):
     id, name, every = "gmail", "Gmail", 60.0
     sees = "emails they send"
-    private, waiting = True, False
+    kind, private, waiting = "Writing and email", True, False
     says = "I open only your Sent folder. Sarvam gets an email only when a task looks in Gmail, or when the two share a word."
     back = 3 * 86400.0  # email from before the tasks is kept this long, to spot what the user promised. That happens on this laptop
 
@@ -288,6 +289,7 @@ def nodes(part):
 
 class GitHub(App):
     id, name, every = "github", "GitHub", 60.0
+    kind = "Code"
     sees = "pull requests, issues, reviews and pushes on GitHub"
     says = "I look at your pull requests, issues, reviews and pushes, and send Sarvam what's new when a task may need it."
 
@@ -560,6 +562,6 @@ class Apps:
 
     def view(self):
         return [{"id": name, "name": app.name, "connected": name in self.keys and name in self.state, "gh": name == "github" and app.able(),
-                 "sees": app.sees, "form": app.form,
+                 "sees": app.sees, "form": app.form, "kind": app.kind,
                  **{k: self.state.get(name, {}).get(k, blank) for k, blank in (("who", ""), ("on", False), ("trouble", ""), ("refused", False))}}
                 for name, app in self.all.items()]

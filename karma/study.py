@@ -142,6 +142,7 @@ def coming(text, start, end):
 
 class Calendar(App):
     id, name, every = "calendar", "Calendar", 900.0
+    kind = "Planning"
     sees = "what's coming up in their calendar"
     says = "I look at what's coming in the next two weeks. A calendar can't show that something got done, so for that I watch your work. In live mode, Sarvam hears what's coming up."
     proves, news = False, False  # a new day of a weekly class is no news, and an event passing proves nothing
@@ -180,6 +181,7 @@ class Calendar(App):
 
 class Codeforces(App):
     id, name, every = "codeforces", "Codeforces", 300.0
+    kind = "Coding practice"
     sees = "problems they solve on Codeforces"
     says = "I look at the problems you solve there, and send Sarvam what's new when a task may need it."
     waiting = False
@@ -220,6 +222,7 @@ class Codeforces(App):
 
 class LeetCode(App):
     id, name, every = "leetcode", "LeetCode", 300.0
+    kind = "Coding practice"
     sees = "problems they solve on LeetCode"
     says = "I look at the last 20 problems you solved there, and send Sarvam what's new when a task may need it."
     waiting = False
