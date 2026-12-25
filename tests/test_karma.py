@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from karma import __main__ as main
-from karma import engine, files, judge, sarvam, server, store
+from karma import engine, files, judge, notify, sarvam, server, store
 from tests import fake_sarvam
 
 RESUME = "# Asha\n\n## Experience\nIntern, Beta\n\n## Open source\n\n## Education\nABC College\n"
@@ -33,6 +33,9 @@ class Base(unittest.TestCase):
         settings = mock.patch.dict(os.environ, HOME=str(root), USERPROFILE=str(root), KARMA_HOME=str(root / "data"), SARVAM_API_KEY="test-key-123")
         settings.start()
         self.addCleanup(settings.stop)
+        quiet = mock.patch.object(notify, "send")  # tests never pop anything up on a real desktop
+        self.notes = quiet.start()
+        self.addCleanup(quiet.stop)
         self.fake, sarvam.BASE = fake_sarvam.start()
         self.addCleanup(self.fake.server_close)
         self.addCleanup(self.fake.shutdown)
@@ -440,7 +443,148 @@ class Memory(Base):
         self.assertIn("1 new line in work/resume.md", self.karma.task("7")["checks"][0]["proof"])
 
 
+class Notifications(Base):
+    def told(self):
+        return [call.args for call in self.notes.call_args_list]
+
+    def test_ticks_and_finishes_are_told_with_proof(self):
+        self.add()
+        self.settle()
+        self.edit("Intern, Beta", "Intern, Beta\nEngineer, Acme")
+        self.assertEqual([title for title, _ in self.told()], ["Ticked: Shows the Acme role"])
+        self.assertIn('1 check left in "Update my resume"', self.told()[0][1])
+        self.assertIn("Engineer, Acme", self.told()[0][1])
+        self.edit("## Open source", "## Open source\nDocling work")
+        self.assertEqual(self.told()[-1][0], "Finished: Update my resume")
+        self.assertEqual(len(self.told()), 2)
+
+    def test_a_question_is_told_but_the_answer_is_not(self):
+        task = self.add(["Shows the Acme role"])
+        self.karma.flip(task["id"], task["checks"][0]["id"])
+        self.karma.flip(task["id"], task["checks"][0]["id"])
+        self.settle()
+        self.edit("Intern, Beta", "Engineer, Acme")
+        self.assertEqual([title for title, _ in self.told()], ['Is "Shows the Acme role" done?'])
+        self.karma.answer(self.karma.state["messages"][-1]["id"], True)
+        self.assertEqual(self.karma.state["messages"][-1]["kind"], "finished")
+        self.assertEqual(len(self.told()), 1)
+
+    def test_they_can_be_switched_off(self):
+        self.karma.state["notify"] = False
+        self.add()
+        self.settle()
+        self.edit("Intern, Beta", "Engineer, Acme")
+        self.assertEqual(self.told(), [])
+
+
+class OneAtATime(Base):
+    CHECKS = ("Shows the Acme role", "Mentions the Docling work", "Mentions Kaggle", "Mentions Zebra")
+
+    def open(self):
+        return [s for s in self.karma.view()["suggestions"].values() if s["status"] == "open"]
+
+    def start(self):
+        task = self.add(self.CHECKS)
+        self.settle()
+        self.edit("Intern, Beta", "Intern, Beta\nEngineer, Acme")
+        for _ in range(3):
+            self.settle()
+        return task
+
+    def test_one_save_brings_one_suggestion_across_all_tasks(self):
+        other = self.add(self.CHECKS)
+        self.start()
+        self.assertTrue(other["checks"][0]["met"])
+        self.assertEqual(len(self.open()), 1)
+
+    def test_it_is_shown_and_saved_at_once(self):
+        self.start()
+        again = store.Store()
+        self.addCleanup(again.db.close)
+        self.assertEqual(list(again.state["suggestions"]), list(self.karma.state["suggestions"]))
+        self.assertEqual(again.state["messages"][-1]["kind"], "suggestion")
+
+    def test_the_next_comes_once_the_first_is_dealt_with(self):
+        task = self.start()
+        first = next(iter(self.karma.state["suggestions"]))
+        fake_sarvam.Fake.line = {"text": "- Kaggle, silver", "after": "## Open source"}
+        self.addCleanup(setattr, fake_sarvam.Fake, "line", {"text": "- Maintainer, Docling", "after": "## Open source"})
+        self.karma.apply(first, "- Docling, [YOUR ROLE]")
+        for _ in range(3):
+            self.settle()
+        self.assertEqual(self.open(), [])  # the gap in the first is still being filled in
+        self.edit("[YOUR ROLE]", "maintainer")
+        for _ in range(3):
+            self.settle()
+        self.assertTrue(task["checks"][1]["met"])
+        self.assertEqual([s["text"] for s in self.open()], ["- Kaggle, silver"])
+
+    def test_one_that_is_ignored_does_not_block_for_ever(self):
+        self.start()
+        with mock.patch.object(engine, "SUGGEST_GAP", 0.0):
+            fake_sarvam.Fake.lines = [{"text": "- Kaggle, silver", "after": ""}]
+            self.karma.look()
+        self.assertEqual(len(self.open()), 2)
+
+    def test_doing_it_yourself_closes_the_suggestion(self):
+        self.start()
+        self.edit("## Open source", "## Open source\nDocling fixes")
+        first = next(iter(self.karma.view()["suggestions"].values()))
+        self.assertEqual(first["status"], "settled")
+
+    def test_asking_again_replaces_the_draft(self):
+        task = self.start()
+        fake_sarvam.Fake.lines = [{"text": "- Docling, parser fixes", "after": ""}]
+        self.karma.draft(task["id"], task["checks"][1]["id"])
+        self.assertEqual([s["text"] for s in self.open()], ["- Docling, parser fixes"])
+        self.assertEqual(sum(m.get("kind") == "suggestion" for m in self.karma.state["messages"]), 1)
+
+    def test_a_failed_offer_is_tried_again(self):
+        task = self.add()
+        self.settle()
+        with mock.patch.object(self.karma, "draft", side_effect=sarvam.SarvamError("busy")), self.assertRaises(sarvam.SarvamError):
+            self.edit("Intern, Beta", "Intern, Beta\nEngineer, Acme")
+            for _ in range(3):
+                self.settle()
+        self.assertFalse(task["checks"][1]["offered"])
+        self.settle()
+        self.assertEqual(len(self.open()), 1)
+
+
 class AnySystem(unittest.TestCase):
+    TRICKY = ('-e "quit" $(whoami); `id` <b>', "it's \"50% <done>\" & $env:PATH \u0928\u092e\u0938\u094d\u0924\u0947")
+
+    def test_each_system_gets_the_words_as_data(self):
+        title, body = self.TRICKY
+        with mock.patch.object(notify, "tool", return_value="tool"):
+            for system in ("linux", "darwin", "win32"):
+                with self.subTest(system), mock.patch.object(notify.sys, "platform", system):
+                    words, extra = notify.command(title, body)
+                    if system == "win32":
+                        self.assertEqual(extra, {"KARMA_TITLE": title, "KARMA_BODY": body})
+                        self.assertEqual(words[-1], notify.WINDOWS)
+                    elif system == "darwin":
+                        self.assertEqual(words[-2:], [title, body])
+                    else:
+                        self.assertEqual(words[-3:-1], ["--", title])
+                        self.assertIn("&lt;done&gt;", words[-1])
+
+    def test_no_tool_or_a_failing_one_is_not_a_crash(self):
+        with mock.patch.object(notify, "tool", return_value=None):
+            self.assertFalse(notify.deliver("a", "b"))
+        with mock.patch.object(notify, "tool", return_value="tool"):
+            for trouble in (OSError, subprocess.TimeoutExpired("tool", 1)):
+                with mock.patch.object(notify.subprocess, "run", side_effect=trouble):
+                    self.assertFalse(notify.deliver("a", "b"))
+
+    def test_long_words_are_cut(self):
+        self.assertEqual(notify.tidy("a\0b\n c", 10), "a b c")
+        self.assertEqual(notify.tidy("abcdef", 4), "abc\u2026")
+
+    @unittest.skipUnless(os.environ.get("KARMA_TRY_NOTIFICATION") and notify.able(), "shows a real notification")
+    def test_a_real_notification(self):
+        self.assertTrue(notify.deliver(*self.TRICKY))
+
     def test_a_browser_is_found_where_each_system_keeps_it(self):
         with tempfile.TemporaryDirectory() as temp:
             for system, place in {"macos": "Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "windows": "Google/Chrome/Application/chrome.exe"}.items():

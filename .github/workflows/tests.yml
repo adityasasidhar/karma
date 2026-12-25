@@ -16,3 +16,5 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest
+        env:
+          KARMA_TRY_NOTIFICATION: "1"  # really show one, where the machine can

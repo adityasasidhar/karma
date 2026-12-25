@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import files, judge, sarvam
+from . import files, judge, notify, sarvam
 from .store import key_of
 
 TICK_EVERY = 1.5  # seconds between looks at the disk
@@ -18,6 +18,7 @@ MAX_LOAD = 0.05  # rest longer when looking is slow, so a big folder or an old c
 MAX_REST = 30.0
 QUIET = 3.0  # judge only after this long without another save
 SUGGEST_AFTER = 20.0  # offer the missing piece after this long a pause
+SUGGEST_GAP = 3600.0  # leave an unanswered suggestion alone this long before offering another
 RETRY_AFTER = 30.0
 ASK_AGAIN = 600.0
 MAX_EVIDENCE = 24_000
@@ -390,6 +391,7 @@ class Karma:
             if seen.full and root not in told:
                 told.append(root)
                 self.say(f"{files.nice(root)} holds more than {files.MAX_FILES:,} files, so I can't follow the ones deepest inside it. If you work on those, add their folder too.", kind="places")
+                self.touch()
         return seen
 
     def sight(self, task, walked=None):
@@ -581,7 +583,7 @@ class Karma:
             if task not in self.state["tasks"]:
                 return
             task["judged"], task["changed_at"] = mark, time.time()
-            ticked = []
+            ticked, news = [], None
             for check, result in zip(unmet, results):
                 check["probability"] = round(result["probability"], 3)
                 action = "ask" if check.get("doubted") and result["action"] == "tick" else result["action"]
@@ -593,11 +595,18 @@ class Karma:
                 elif action == "ask" and time.time() - check.get("asked", 0) > ASK_AGAIN:
                     check["asked"] = time.time()
                     self.say(f'I saw changes in {changes[0]["name"]}, but I\'m not sure. Is "{check["text"]}" done?', kind="ask", task=task["id"], check=check["id"])
-            if ticked and not self.celebrate(task):
-                names = " and ".join(f'"{c["text"]}"' for c in ticked)
+                    news = (f'Is "{check["text"]}" done?', f'I saw changes for "{task["name"]}", but I\'m not sure. Open Karma to answer.')
+            if ticked and self.celebrate(task):
+                news = (f"Finished: {task['name']}", ticked[-1]["proof"])
+            elif ticked:
+                names = listed([f'"{c["text"]}"' for c in ticked])
                 left = sum(not c["met"] for c in task["checks"])
                 self.say(f"I ticked {names}. {plural(left, 'check')} left.", kind="task", task=task["id"])
+                news = (f"Ticked: {listed([c['text'] for c in ticked])}", f'{plural(left, "check")} left in "{task["name"]}". {ticked[-1]["proof"]}')
+            wanted = self.state["notify"]
         self.touch()
+        if news and wanted:  # one for each look, and never for something the user just did in the window
+            notify.send(*news)
 
     def celebrate(self, task):
         if not all(c["met"] for c in task["checks"]):
@@ -617,17 +626,31 @@ class Karma:
         return None
 
     def offer(self, task):
-        """After a pause, draft the missing piece once, if some of the task is already done."""
+        """After a pause, draft the missing piece once, if some of the task is already done and no other draft is waiting."""
         with self.lock:
-            missing = [c for c in task["checks"] if not c["met"] and not c.get("offered")]
-            if not missing or not any(c["met"] for c in task["checks"]):
+            unmet = [c for c in task["checks"] if not c["met"]]
+            missing = [c for c in unmet if not c.get("offered")]
+            if not missing or len(unmet) == len(task["checks"]) or self.busy or self.waiting():
                 return
             missing[0]["offered"] = True
         if self.writable_target(task):
             try:
-                self.draft(task["id"], missing[0]["id"], "Just one thing" if len(missing) == 1 else "Next")
+                self.draft(task["id"], missing[0]["id"], "Just one thing" if len(unmet) == 1 else "Next")
+                self.touch()  # show and save it now, not whenever something else happens
             except Problem:
                 pass  # nobody asked for this draft, so a poor one is dropped quietly
+            except sarvam.SarvamError:
+                missing[0]["offered"] = False  # it never got written, so it can be tried again
+                raise
+
+    def settled(self, item):
+        """Whether a suggestion has nothing left to do: its check is met, reworded or gone."""
+        return not any(c["id"] == item["check"] and not c["met"] for t in self.state["tasks"] if t["id"] == item["task"] for c in t["checks"])
+
+    def waiting(self):
+        """Whether the user still has a suggestion to deal with: one to answer, or one they added and are filling in."""
+        recent = time.time() - SUGGEST_GAP
+        return any(s["status"] in ("open", "added") and s.get("at", 0) > recent and not self.settled(s) for s in self.state["suggestions"].values())
 
     def draft(self, task_id, check_id, lead="Here's a start"):
         with self.lock:
@@ -659,10 +682,13 @@ class Karma:
         else:
             raise Problem("I couldn't think of a good line for that one.")
         with self.lock:
+            for old in [k for k, s in self.state["suggestions"].items() if s["check"] == check_id and s["status"] == "open"]:
+                del self.state["suggestions"][old]  # a newer draft takes its place
+                self.state["messages"] = [m for m in self.state["messages"] if m.get("suggestion") != old]
             sid = self.store.new_id()
             after = str(line.get("after", "")).strip()
             self.state["suggestions"][sid] = {"task": task_id, "check": check_id, "path": path, "name": self.label(path), "text": text,
-                                              "after": after if after in headings else "", "status": "open"}
+                                              "after": after if after in headings else "", "status": "open", "at": time.time()}
             self.say(f'{lead}: "{check["text"]}" isn\'t done yet. I wrote this for {self.label(path)}:', kind="suggestion", suggestion=sid)
 
     def suggestion(self, sid):
@@ -687,7 +713,7 @@ class Karma:
                 raise Problem("There's nothing to add.")
             after = self.insert(before, item["after"], text)
             self.write(path, after)
-            item.update(status="added", text=text, before=before, result=hashlib.sha256(after.encode()).hexdigest())
+            item.update(status="added", at=time.time(), text=text, before=before, result=hashlib.sha256(after.encode()).hexdigest())
             gaps = list(dict.fromkeys(UNFILLED.findall(text)))
             self.say(f"Added to {item['name']}. " + (f"Fill in {listed(gaps)} there, then I'll check it." if gaps else "I'll tick it once I've checked it."))
 
@@ -788,14 +814,18 @@ class Karma:
                     "where": "Anywhere I can look" if t["target"] == "*" else self.label(t["target"]),
                     "checks": [{"id": c["id"], "text": c["text"], "met": c["met"], "proof": c["proof"] or "Nothing seen yet"} for c in t["checks"]],
                 })
-            hidden = ("before", "result", "path")
+            hidden = ("before", "result", "path", "at")
+            suggestions = {k: {a: b for a, b in v.items() if a not in hidden} for k, v in self.state["suggestions"].items()}
+            for item in suggestions.values():
+                if item["status"] == "open" and self.settled(item):
+                    item["status"] = "settled"
             removed = self.state.get("removed")
             return {
                 "version": self.version, "key": sarvam.has_key() and not sarvam.rejected, "rejected": sarvam.rejected, "busy": self.busy > 0, "trouble": self.trouble,
                 "started": self.state["started"], "paused": self.state["paused"],
                 "folders": [{**f, "label": files.nice(f["path"]), "full": self.full.get(f["path"], False)} for f in self.state["folders"]],
                 "tasks": tasks, "messages": self.state["messages"][-80:],
-                "suggestions": {k: {a: b for a, b in v.items() if a not in hidden} for k, v in self.state["suggestions"].items()},
+                "suggestions": suggestions, "notify": {"able": notify.able(), "on": self.state["notify"]},
                 "removed": removed["task"]["name"] if removed else "",
                 "sent": self.store.sent(),
             }

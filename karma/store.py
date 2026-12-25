@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import files
 
-EMPTY = {"folders": [], "started": False, "paused": False, "tasks": [], "messages": [], "suggestions": {}, "next": 1}
+EMPTY = {"folders": [], "started": False, "paused": False, "tasks": [], "messages": [], "suggestions": {}, "notify": True, "next": 1}
 
 
 def home():

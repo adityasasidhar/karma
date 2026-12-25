@@ -22,12 +22,12 @@ To use it from your phone as well, run `python3 -m karma --phone` and open the l
 1. **You add a task.** Sarvam 105B turns it into a few checks, such as "Shows the new job title". You can correct them.
 2. **Karma remembers how your files look now,** so only later work counts.
 3. **You work.** A few seconds after you stop saving, Karma collects what changed, including new commits in any git repository inside those folders.
-4. **Prism judges each check** and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching.
-5. **Something missing?** Sarvam 105B drafts it, leaving gaps like [YOUR DATES] for facts it doesn't have. Nothing is written to your file until you tap Add, and Undo puts it back. Karma won't count a line until its gaps are filled.
+4. **Prism judges each check** and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching. A desktop notification tells you, even when Karma's window is closed.
+5. **Something missing?** Sarvam 105B drafts it, leaving gaps like [YOUR DATES] for facts it doesn't have. Nothing is written to your file until you tap Add, and Undo puts it back. Karma won't count a line until its gaps are filled. Suggestions come one at a time.
 
 Got one wrong? Tap "That's wrong", and Karma will ask before it ticks that check again.
 
-To add a folder or switch one off, tap "Watching" at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
+To add a folder, switch one off, or turn off notifications, tap "Watching" at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
 
 | Sarvam model | What it does here |
 |---|---|
@@ -59,6 +59,7 @@ The second one is the important one. It checks that typo fixes, placeholders, pl
 - Karma reads text files and git commits. For other files, such as PDFs, it only sees that they changed.
 - It can write in `.md`, `.txt`, `.tex` and `.rst` files.
 - It sees local commits, not pull requests or test results on GitHub.
+- Notifications use what your system already has. On Linux that's `notify-send`, which a few distributions leave out.
 - The laptop must be awake for Karma to notice anything. Tasks sent from a phone meanwhile wait on the phone.
 
 Fonts: Halant and Hind by Indian Type Foundry, under the SIL Open Font License.

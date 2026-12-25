@@ -170,6 +170,7 @@ function suggestionCard(m) {
   if (!item) return null;
   const id = m.suggestion, editing = ui.editing["s" + id];
   const redraw = () => render(true);
+  if (item.status === "settled") return h("div", { class: "card pad mut" }, "You no longer need this one.");
   if (item.status !== "open") {
     return h("div", { class: "card pad" }, h("div", { class: "draftline" }, item.text),
       h("div", { class: "row" }, h("span", { class: "mut" }, item.status === "added" ? `Added to ${item.name}` : "You said it's already done"), link("Undo", () => act("undo", { suggestion: id }))));
@@ -198,6 +199,7 @@ function placesCard(m) {
   if (ui.adding === m.id) return folderCard(false);
   return h("div", { class: "card pad" }, S.folders.map((f) =>
     h("label", { class: "pick line" }, h("span", {}, f.label, f.full && h("span", { class: "mut" }, " Too many files to follow the deepest ones")), h("input", { type: "checkbox", checked: f.on, onchange: () => act("toggle_folder", { path: f.path }) }))),
+    S.local && S.notify.able && h("label", { class: "pick line" }, h("span", {}, "Desktop notifications"), h("input", { type: "checkbox", checked: S.notify.on, onchange: () => act("notify") })),
     S.local && h("div", { class: "row" }, pill("Add a folder", () => { ui.adding = m.id; ui.picked = ui.browse = null; render(); })));
 }
 
@@ -262,7 +264,7 @@ function depends(m) {
   if (["task", "finished", "ask"].includes(m.kind)) return [m, S.tasks.find((t) => t.id === m.task), S.removed, S.busy, own, edits];
   if (m.kind === "suggestion") return [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined];
   if (m.kind === "sent") return [m, S.sent.map((x) => x.id), ui.sent];
-  if (m.kind === "places") return [m, S.folders, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
+  if (m.kind === "places") return [m, S.folders, S.notify, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
   return m;
 }
 function setup() {
