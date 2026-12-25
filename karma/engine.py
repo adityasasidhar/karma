@@ -273,6 +273,8 @@ class Karma:
         self.apps = apps.Apps(self)
         self.doing = []  # what Karma is busy with, newest last
         self.ahead = Ahead(self)
+        from .agent import Typed  # here, because the agent needs this module first
+        self.agent = Typed(self)
 
     # ---------- small helpers ----------
 
@@ -435,7 +437,7 @@ class Karma:
         if not text:
             return
         with self.lock:
-            self.note(text)
+            message = self.note(text)
             low, asked, brief = text.lower(), question(text), brief_time(text)
             if asked == "help":
                 self.show_help()
@@ -464,10 +466,8 @@ class Karma:
                 self.show_places("I only ever read from your apps. Connect the ones you use:", app=app_in(text))
             elif asked == "due":
                 self.in_background(self.show_due)
-            elif re.fullmatch(r"(thanks|thank you|thx|ok|okay|nice|great|cool|hi|hello|hey)[\s!.]*", low):
-                self.say("Anytime." if low[0] in "tognc" else "Hi. What do you need to get done?")
             else:
-                self.in_background(self.plan, text)
+                self.in_background(self.agent.reply, message)
 
     def show_list(self):
         if self.state["tasks"]:

@@ -204,7 +204,7 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 |---|---|
 | **Prism** | Decides whether a change proves a check is met, and whether a spoken yes was really a yes |
 | **Sarvam 105B** | Writes the checks and drafts what's missing |
-| **Sarvam 105B Conversations** | Does the talking in live mode, and picks what to do |
+| **Sarvam 105B Conversations** | Holds the conversation, typed or spoken, and picks what to do |
 | **Saaras v4** | Turns speech into a task in English, and into words as you speak in live mode |
 | **Bulbul v4 Flash** | Is Karma's voice in live mode |
 
@@ -213,6 +213,7 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 **Sent to Sarvam:**
 
 - Your messages and voice notes.
+- When you type something that isn't a fixed command, it goes to the chat agent with the last 20 messages of the chat, your list with its proof, what's due in your apps and the names of your folders, so it can answer and act on your tasks.
 - The text files that change in the folders you picked, while a task is watching them: what changed, and the file as it is now, so Prism can tell whether anything is missing. A long file is cut to about 8,000 characters: lines that mention the task, headings and what's around each change. Files that seem to have nothing to do with the task are cut to 300 characters when others do. Files that don't change are never sent.
 - New commit messages.
 - For a draft, the task, the check, the file's headings and the lines you added.
@@ -264,7 +265,8 @@ karma/
   google.py     Google Classroom and Drive, and signing in to them
   judge.py      redaction, diffs and the Prism request
   sarvam.py     the calls to Sarvam
-  live.py       live mode: who speaks when, and what Karma does for you
+  agent.py      the chat agent: what Karma knows, and the tools it can use
+  live.py       live mode: who speaks when
   ws.py         WebSockets, for live mode's sound
   server.py     the local web server and device pairing
   store.py      one SQLite file that remembers everything

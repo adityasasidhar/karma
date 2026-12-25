@@ -20,6 +20,11 @@ from tests import fake_sarvam
 RESUME = "# Asha\n\n## Experience\nIntern, Beta\n\n## Open source\n\n## Education\nABC College\n"
 
 
+def planning(request):
+    """Have the talking model plan this, then say something about it."""
+    fake_sarvam.Fake.replies += [[("plan_task", {"request": request})], "Does that look right?"]
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -40,6 +45,8 @@ class Base(unittest.TestCase):
         self.addCleanup(self.fake.server_close)
         self.addCleanup(self.fake.shutdown)
         fake_sarvam.Fake.seen.clear()
+        fake_sarvam.Fake.replies.clear()
+        fake_sarvam.Fake.chats.clear()
         fake_sarvam.Fake.lines, fake_sarvam.Fake.doubts, fake_sarvam.Fake.refuse, sarvam.rejected = [], (), False, False
         engine.QUIET, engine.SUGGEST_AFTER = 0.0, 0.05
         self.karma = engine.Karma(store.Store())
@@ -235,6 +242,7 @@ class Flow(Base):
 
     def test_a_second_task_keeps_the_first_card(self):
         for text in ("update my resume", "finish my readme"):
+            planning(text)
             self.karma.hear(text)
             self.wait_until_idle()
         drafts = [m for m in self.karma.state["messages"] if m.get("kind") == "draft"]
@@ -255,9 +263,10 @@ class Flow(Base):
                                       "who are you", "What is Karma?", "what\u2019s this", "how do I use this?", "tell me what you can do", "what can I ask you?"], "help")}
         self.assertEqual({t: engine.question(t) for t in tasks}, dict.fromkeys(tasks))
         self.assertEqual({q: engine.question(q) for q in questions}, questions)
+        planning(tasks[0])
         self.karma.hear(tasks[0])
         self.wait_until_idle()
-        self.assertEqual(self.karma.state["messages"][-1]["kind"], "draft")
+        self.assertEqual(self.karma.state["messages"][-2]["kind"], "draft")  # the card, then what it says about it
 
 
 class Help(Base):
@@ -272,18 +281,58 @@ class Help(Base):
         self.assertEqual(len(fake_sarvam.Fake.seen), before)
 
     def test_it_understands_the_question_in_other_words(self):
+        fake_sarvam.Fake.replies[:] = [[("show", {"what": "help"})], "Upar dekho."]
         self.karma.hear("Tum kya kar sakte ho?")
         self.wait_until_idle()
-        self.assertEqual(self.kinds()[-1], "help")
-        self.karma.hear("what's the weather")
-        self.wait_until_idle()
-        self.assertIn("what can you do?", self.karma.state["messages"][-1]["text"])
+        self.assertEqual(self.kinds()[-2:], ["help", None])
+        self.assertEqual(self.karma.state["messages"][-1]["text"], "Upar dekho.")
 
     def test_it_can_be_asked_before_the_start(self):
         self.karma.state["started"] = False
         self.karma.hear("What can you do?")
         self.assertEqual(self.kinds()[-2], "help")
         self.assertIn("Pick where I may look", self.karma.state["messages"][-1]["text"])
+
+
+class TypedChat(Base):
+    def say(self, text, *replies):
+        fake_sarvam.Fake.replies[:] = replies
+        self.karma.hear(text)
+        self.wait_until_idle()
+        return self.karma.state["messages"][-1]["text"]
+
+    def asked(self):
+        return json.loads(json.dumps(fake_sarvam.Fake.chats[-1]))
+
+    def test_it_answers_with_the_chat_and_the_list_in_front_of_it(self):
+        self.add()
+        self.assertEqual(self.say("well i dont wanna do it", "That's fine. Should I drop it?"), "That's fine. Should I drop it?")
+        system, *talk = self.asked()["messages"]
+        self.assertIn("Update my resume", system["content"])
+        self.assertEqual(talk[-1], {"role": "user", "content": "well i dont wanna do it"})
+        self.say("yes, drop it", "Okay.")
+        talk = self.asked()["messages"][1:]
+        self.assertIn("Should I drop it?", " ".join(m["content"] for m in talk if m["role"] == "assistant"))
+        self.assertIn("yes, drop it", self.karma.store.sent()[0]["body"])
+
+    def test_it_deletes_a_task_only_when_they_agree(self):
+        task = self.add()
+        self.say("maybe later", [("delete_task", {"task": task["id"]})], "Do you want it gone?")
+        self.assertEqual(self.karma.state["tasks"], [task])
+        self.say("delete it", [("delete_task", {"task": task["id"]})], "Gone.")
+        self.assertEqual(self.karma.state["tasks"], [])
+        self.assertIn("Deleted", self.asked()["messages"][-1]["content"])
+
+    def test_the_voice_only_tools_stay_out(self):
+        self.say("hello", "Hi.")
+        names = {t["function"]["name"] for t in self.asked()["tools"]}
+        self.assertIn("delete_task", names)
+        self.assertFalse(names & {"change_voice", "mic_off", "end"})
+
+    def test_a_refused_request_says_so(self):
+        with mock.patch.object(self.karma.agent.model, "stream", side_effect=sarvam.SarvamError("Your Sarvam credits have run out.")):
+            self.assertEqual(self.say("hello"), "Your Sarvam credits have run out.")
+        self.assertTrue(self.karma.state["messages"][-1]["error"])
 
 
 class Checks(Base):
@@ -297,10 +346,11 @@ class Checks(Base):
 
     def test_the_card_leaves_the_stray_one_out(self):
         plan = {"is_task": True, "about_karma": False, "name": "Update my resume", "checks": ["Resume is updated", "Commits the resume update"]}
+        planning("Update my resume")
         with mock.patch.object(sarvam, "write_json", return_value=plan):
             self.karma.hear("Update my resume")
             self.wait_until_idle()
-        self.assertEqual(self.karma.state["messages"][-1]["checks"], ["Resume is updated"])
+        self.assertEqual(self.karma.state["messages"][-2]["checks"], ["Resume is updated"])
 
 
 class NotNewWork(Base):
