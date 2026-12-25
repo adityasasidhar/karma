@@ -14,6 +14,7 @@ class Fake(BaseHTTPRequestHandler):
     line = {"text": "- Maintainer, Docling", "after": "## Open source"}
     lines = []  # answers to give first, before falling back to line
     place = "files"  # where it thinks the proof will be, when apps are connected
+    doubts = ()  # the second looks that should turn out badly, such as "left"
     refuse = False  # answer as if the key were wrong
     replies = []  # what the talking model says next: text, or a list of (tool, arguments)
     chats = []  # every request to it
@@ -95,6 +96,10 @@ class Fake(BaseHTTPRequestHandler):
                 l for l in body["state"]["diff"].splitlines() if re.match(r"(New|Updated) file|[0-9a-f]{7} ", l))
             answers = {}
             for key, question in body["questions"].items():
+                if not key.startswith("check_"):  # no second thoughts, unless a test asks for one
+                    asked = key.split("_")[0]
+                    answers[key] = {"type": "noul", "noul": 0.95 if (asked in ("agree", "touched")) != (asked in self.doubts) else 0.05}
+                    continue
                 check = question["instructions"].split("check: ", 1)[1].lower()
                 hit = [w for w in re.findall(r"[a-z]{4,}", check) if w not in ("shows", "mentions", "work", "role", "exported", "committed")]
                 found = sum(w in added.lower() for w in hit)

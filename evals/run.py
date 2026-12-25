@@ -4,7 +4,15 @@ import sys
 from pathlib import Path
 
 from evals.cases import APPS, CASES, COMMITS
-from karma import judge, sarvam, store
+from karma import engine, files, judge, sarvam, store
+
+
+def show(task, check, before, after, name="file", commits=()):
+    """One change as the app would show it to Prism."""
+    diff = judge.make_diff(before, after, name)
+    added = [line[1:].strip() for line in diff.splitlines()[2:] if line.startswith("+")]
+    now = judge.as_it_is(after, [line for line in added if line], files.words(f"{task} {check}"), name)
+    return judge.fit(commits, [(1, diff, now)] if diff else [], engine.MAX_EVIDENCE)
 
 
 def main():
@@ -16,9 +24,9 @@ def main():
     asked = {True: 0, False: 0}
     total = {True: 0, False: 0}
     print(f"{'case':36}{'should':10}{'prism':>7}  karma")
-    cases = [(name, task, check, judge.make_diff(before, after, "file"), real) for name, task, check, before, after, real in CASES]
+    cases = [(name, task, check, show(task, check, before, after), real) for name, task, check, before, after, real in CASES]
     for name, task, check, commit, before, after, real in COMMITS:
-        cases.append((name, task, check, f"{judge.show_commits('site', commit)}\n\n{judge.make_diff(before, after, 'site/login.py')}", real))
+        cases.append((name, task, check, show(task, check, before, after, "site/login.py", [judge.show_commits("site", commit)]), real))
     cases += [(name, task, check, judge.show_app(app, [{"text": text, "more": more}]), real) for name, task, check, app, text, more, real in APPS]
     for name, task, check, evidence, real in cases:
         result = judge.judge(task, evidence, [check])[0]

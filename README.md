@@ -97,11 +97,11 @@ flowchart TD
 
 1. **You add a task.** Sarvam 105B turns it into one to four checks, such as *"Shows the new job title"*. Correct them if you like, and pick a file or let Karma look anywhere you allowed.
 2. **Karma takes a baseline,** so only work done from now on counts.
-3. **You work.** A few seconds after you stop saving, Karma collects what changed, including new commits in any git repository inside those folders.
-4. **Prism judges each check** and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching. A desktop notification tells you, even when Karma's window is closed.
-5. **Something missing?** Sarvam 105B drafts it, leaving gaps like `[YOUR DATES]` for facts it doesn't have. Nothing is written to your file until you tap **Add**, or clearly say yes in live mode, and **Undo** puts it back. A line doesn't count until its gaps are filled. Suggestions come one at a time.
+3. **You work.** A few seconds after you stop saving, Karma collects what changed, including new commits in any git repository inside those folders. Files that have to do with the task go first, so a busy folder doesn't bury them.
+4. **Prism judges each check** against the change and the file as it is now, and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching. Prism is also asked what could be wrong with a tick, such as something still left to do. A doubt turns a tick into a question, and a question into waiting. A desktop notification tells you, even when Karma's window is closed.
+5. **Something missing?** Sarvam 105B drafts it, leaving gaps like `[YOUR DATES]` for facts it doesn't have. Nothing is written to your file until you tap **Add**, or clearly say yes in live mode, and **Undo** puts it back. A line doesn't count until its gaps are filled, and Karma never ticks a check because of words it wrote itself: it asks you, unless you changed them. Suggestions come one at a time.
 
-Got one wrong? Tap **That's wrong**. To add a folder, switch one off or turn off notifications, tap **Watching** at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
+Got one wrong? Tap **That's wrong**. If you answer a question with **Not yet**, Karma leaves it alone for at least an hour, and then asks again only with a better reason. To add a folder, switch one off or turn off notifications, tap **Watching** at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
 
 ### Things you can ask
 
@@ -167,7 +167,8 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 **Sent to Sarvam:**
 
 - Your messages and voice notes.
-- What changed in the folders you picked, with a few lines around each change, and new commit messages. A new file counts as all changes, unless it's a renamed or copied one.
+- The text files that change in the folders you picked, while a task is watching them: what changed, and the file as it is now, so Prism can tell whether anything is missing. A long file is cut to about 8,000 characters: lines that mention the task, headings and what's around each change. Files that seem to have nothing to do with the task are cut to 300 characters when others do. Files that don't change are never sent.
+- New commit messages.
 - For a draft, the task, the check, the file's headings and the lines you added.
 - What you did in a connected app, such as *Merged pull request #12*, when a task may need it. For Gmail that's who you wrote to, the subject, the names of attachments and your first 300 characters. If a task looks anywhere, only emails that share a word with it are sent.
 - In live mode, everything the microphone picks up while it's on, the conversation, your list with its proof, what's due in your apps, the names of your folders, and the words Karma says out loud. With the mic off, no sound leaves the page.
@@ -189,10 +190,13 @@ python3 -m unittest        # no key needed; uses stand-ins for Sarvam and the ap
 python3 -m evals.run       # uses your key: real work against fake-outs
 python3 -m evals.drafts    # uses your key: does it draft the piece that's missing?
 python3 -m evals.checks    # uses your key: do the checks match what was asked?
+python3 -m evals.chain     # uses your key: all of it, from what you type to the tick
 python3 -m evals.live      # uses your key: ten spoken conversations, in real time
 ```
 
 `evals.run` is the important one. It puts real work next to fake-outs: typo fixes, placeholders, plans, emails that only promise, commits that say the fix is still broken, and a file that tries to talk Karma into a tick. It fails if any fake-out gets ticked.
+
+`evals.chain` runs about 50 whole tasks through the app, in folders that are watched all over: work that's really done next to work that's half done, about something else, or hidden among newer files. It fails if Karma finishes one that isn't done, misses too much, or asks too often. The checks come out a little different each time, so `python3 -m evals.chain 3` makes three passes.
 
 `evals.live` plays someone talking to Karma: cutting in, humming along, pausing mid-sentence, saying "I'll do it tomorrow", and switching to Hindi or Tamil. Add names, such as `python3 -m evals.live draft`, to run only those and save credits.
 

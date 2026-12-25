@@ -31,6 +31,8 @@ export const ICONS = {
   down: "M6 9l6 6 6-6",
   right: "M9 6l6 6-6 6",
   cross: "M5 5l14 14M19 5L5 19",
+  plus: "M12 5v14M5 12h14",
+  folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   moon: "M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5A8.5 8.5 0 1 0 20.5 14.2Z",
   sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M4.9 4.900l1.4 1.400M17.7 17.700l1.4 1.400M2 12h2M20 12h2M4.9 19.100l1.4-1.400M17.7 6.300l1.4-1.4",
 };
@@ -252,6 +254,22 @@ async function listen() {
 
 /* ---------- cards ---------- */
 
+/** Text you change where it stands. It grows with its words, and stays one paragraph. */
+function words(label, value, limit, oninput, extra = {}) {
+  const fit = () => { if (!CSS.supports("field-sizing", "content")) { box.style.height = "auto"; box.style.height = `${box.scrollHeight}px`; } };
+  const box = h("textarea", { class: "words", rows: 1, "aria-label": label, value, maxlength: limit, spellcheck: "false", ...extra,
+    oninput: () => { if (/\n/.test(box.value)) box.value = box.value.replace(/\s*\n\s*/g, " "); fit(); oninput(box.value); },
+    onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); box.blur(); } } });
+  requestAnimationFrame(fit);
+  return box;
+}
+/** The checks of a task as rows to change, take out or add to. */
+const checkRows = (texts, change, remove, add) => h("div", { class: "checks" },
+  texts.map((text, i) => h("div", { class: "line" }, mark(false),
+    words(`Check ${i + 1}`, text, 120, (now) => change(i, now), { placeholder: "What would prove it?" }),
+    texts.length > 1 && cross(`Remove check ${i + 1}`, () => remove(i)))),
+  h("button", { type: "button", class: "line add", onclick: add }, icon(ICONS.plus, 24, { "stroke-width": 1.8 }), "Add a check"));
+
 function taskRow(task, key, startOpen) {
   const open = ui.open[key] ?? !!startOpen;
   const edits = ui.editing[key];
@@ -270,12 +288,9 @@ function taskRow(task, key, startOpen) {
   if (!open) return row;
   const body = h("div", { class: "body fold" });
   if (edits) {
-    edits.forEach((check, i) => body.append(h("div", { class: "edit" },
-      h("input", { class: "field", "aria-label": `Check ${i + 1}`, placeholder: "What would prove it?", value: check.text, maxlength: 120, oninput: (e) => { check.text = e.target.value; } }),
-      cross(`Remove check ${i + 1}`, () => { edits.splice(i, 1); render(); }))));
+    body.append(checkRows(edits.map((c) => c.text), (i, now) => { edits[i].text = now; }, (i) => { edits.splice(i, 1); render(); }, () => { edits.push({ text: "" }); render(); }));
     body.append(h("div", { class: "row" },
       pill("Save", async () => { if (await act("edit", { task: task.id, checks: edits })) { delete ui.editing[key]; render(); } }, true),
-      pill("Add a check", () => { edits.push({ text: "" }); render(); }),
       pill("Cancel", () => { delete ui.editing[key]; render(); })));
   } else {
     for (const check of task.checks) {
@@ -303,20 +318,14 @@ function draftCard(m) {
   const go = pill("Looks right", () => act("confirm", { message: m.id, ...local }), true, { disabled: !ready });
   const hint = h("div", { class: "mut", hidden: ready }, "Add at least one check, so I know what to look for.");
   const watch = () => { const ok = local.checks.some((c) => c.trim()); go.disabled = !ok; hint.hidden = ok; };
-  return h("div", { class: "card pad" },
-    h("input", { class: "field", "aria-label": "Task", value: local.name, maxlength: 80, oninput: (e) => { local.name = e.target.value; } }),
-    h("h2", {}, "It's done when"),
-    local.checks.map((text, i) => h("div", { class: "edit" },
-      h("input", { class: "field", "aria-label": `Check ${i + 1}`, placeholder: "What would prove it?", value: text, maxlength: 120, oninput: (e) => { local.checks[i] = e.target.value; watch(); } }),
-      cross(`Remove check ${i + 1}`, () => { local.checks.splice(i, 1); render(true); }))),
+  const where = h("select", { "aria-label": "Where to look", onchange: (e) => { local.target = e.target.value; } }, m.options.map((o) => h("option", { value: o.path }, o.label)));
+  where.value = local.target;
+  return h("div", { class: "card plan" },
+    h("div", { class: "head" }, flower(54, 0), h("div", {}, words("Task", local.name, 80, (now) => { local.name = now; }), h("div", { class: "mut" }, "Tap any of this to change it"))),
+    checkRows(local.checks, (i, now) => { local.checks[i] = now; watch(); }, (i) => { local.checks.splice(i, 1); render(true); }, () => { local.checks.push(""); render(true); }),
     hint,
-    h("label", { class: "stack" }, h("span", { class: "mut" }, "Where should I look?"),
-      (() => {
-        const select = h("select", { class: "field", onchange: (e) => { local.target = e.target.value; } }, m.options.map((o) => h("option", { value: o.path }, o.label)));
-        select.value = local.target;
-        return select;
-      })()),
-    h("div", { class: "row" }, go, pill("Add a check", () => { local.checks.push(""); render(true); }), pill("Not a task", () => act("drop", { message: m.id }))));
+    h("label", { class: "where" }, icon(ICONS.folder, 24, { "stroke-width": 1.6 }), h("span", {}, "Look in"), where, icon(ICONS.down, 16)),
+    h("div", { class: "row" }, go, pill("Not a task", () => act("drop", { message: m.id }))));
 }
 function suggestionCard(m) {
   const item = S.suggestions[m.suggestion];
@@ -451,6 +460,14 @@ const keyAsk = (text) => talk(S.rejected ? "Paste another API key to keep going.
 /* ---------- the thread ---------- */
 
 const talk = (text, card, error) => h("div", { class: `karma stack${error ? " error" : ""}` }, text && h("p", {}, text), card);
+/** Why the microphone didn't start, and which button to press again once that's sorted out. */
+export const micTrouble = (error, again) => error.name === "NotFoundError"
+  ? { text: "I can't find a microphone", hint: "Plug one in or switch it on, then try again. You can always type instead.", again }
+  : { text: "I can't use the microphone yet", hint: "Allow it for Karma in your browser's site settings, then try again. You can always type instead.", again };
+const micCard = ({ text, hint, again }) => h("div", { class: "card alert" },
+  h("span", { class: "badge" }, icon(ICONS.mute, 22, { "stroke-width": 1.8 })),
+  h("div", {}, h("h2", {}, text), h("div", { class: "mut" }, hint), pill("Try again", () => { notice(""); $(again).click(); })),
+  cross("Dismiss", () => notice("")));
 const tries = (...texts) => h("div", { class: "row" }, texts.map((x) => pill(x, () => say(x))));
 const HELP = () => [
   ["I tick it off, with proof", "A file you saved or a commit has to show it's done. If I'm not sure, I ask."],
@@ -513,7 +530,7 @@ function render(force = false) {
   if (S.busy) rows.push(["busy", "busy", () => h("div", { class: "note" }, "Thinking")]);
   waiting().forEach((text, i) => rows.push([`q${i}`, text, () => h("div", { class: "me" }, h("span", {}, text))]));
   if (offline && waiting().length) rows.push(["qn", "qn", () => h("div", { class: "note" }, "I'll add this when your laptop is back.")]);
-  if (ui.notice) rows.push(["notice", ui.notice, () => talk(ui.notice, null, true)]);
+  if (ui.notice) rows.push(["notice", JSON.stringify(ui.notice), () => ui.notice.again ? h("div", { class: "karma" }, micCard(ui.notice)) : talk(ui.notice, null, true)]);
   if (S.trouble && (S.key || !S.local)) rows.push(["trouble", S.trouble, () => talk(`${S.trouble} I'll keep trying.`, null, true)]);
 
   const keep = new Set(rows.map(([key]) => key));
@@ -552,7 +569,8 @@ function render(force = false) {
   ready = true;
   for (const run of after) run();
 }
-export function notice(text) { ui.notice = text; render(true); }
+/** Something to say at the end of the thread: words, or trouble with the microphone. */
+export function notice(what) { ui.notice = what; render(true); }
 
 /* ---------- header and composer ---------- */
 
@@ -607,7 +625,8 @@ $("mic").onclick = async () => {
   if (recorder) { recorder.stop(); return; }
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch { ui.notice = "I need permission to use the microphone."; render(true); return; }
+  catch (error) { notice(micTrouble(error, "mic")); return; }
+  if (ui.notice) notice("");
   const parts = [];
   recorder = new MediaRecorder(stream);
   const limit = setTimeout(() => recorder?.stop(), 28000); // Saaras takes up to 30 seconds at once

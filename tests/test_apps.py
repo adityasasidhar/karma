@@ -8,7 +8,7 @@ import time
 from types import SimpleNamespace
 from unittest import mock
 
-from karma import apps, engine, live, server, store
+from karma import apps, engine, judge, live, server, store
 from tests import fake_apps
 from tests.fake_apps import Mail, Web, issue, pull, write
 from tests.fake_sarvam import Fake
@@ -203,6 +203,15 @@ class Hub(Connected):
             self.look("github")
         self.assertTrue(self.karma.state["tasks"][-1]["checks"][0]["met"])
 
+    def test_a_check_of_their_own_beside_the_apps_gets_its_own_answer(self):
+        Web.github = {"assigned": [issue(5, "Fix the tides")]}
+        self.join("github")
+        task = self.karma.track(self.karma.view()["due"][0]["item"])
+        task["checks"].append(self.karma.new_check("Parser rewrite"))
+        Web.github["prs"] = [pull(12, "Parser rewrite", time.time() + 2)]
+        self.look("github")
+        self.assertEqual([c["met"] for c in task["checks"]], [False, True])
+
     def test_a_tick_the_user_took_back_is_asked_about(self):
         Web.github = {"assigned": [issue(5, "Fix the tides")]}
         self.join("github")
@@ -331,6 +340,54 @@ class Together(Connected):
         self.assertEqual(json.loads(Fake.seen[-1][1])["response_format"]["json_schema"]["schema"]["properties"]["place"]["enum"], ["files", "anywhere", "gmail", "github"])
         with self.problem("not allowed"):
             self.add(["Anything"], "@moodle")
+
+    def test_what_they_typed_picks_the_email_and_goes_along(self):
+        self.join("gmail")
+        self.karma.plan("tell Meera about the monsoon figures")
+        draft = self.karma.state["messages"][-1]
+        self.karma.confirm(draft["id"], draft["name"], ["Shows it"], "*")
+        write("meera@example.com", "Monsoon", "Here you go", at=time.time() + 1)
+        write("dentist@example.com", "Appointment", "Friday works", at=time.time() + 1)
+        self.look("gmail")
+        sent = json.loads([body for path, body in Fake.seen if path == "/v2/systemone"][-1])["state"]
+        self.assertEqual(sent["task"], "tell Meera about the monsoon figures")
+        self.assertIn("Monsoon", sent["diff"])
+        self.assertNotIn("dentist", sent["diff"])
+
+    def test_a_key_in_the_task_is_neither_sent_nor_logged(self):
+        self.join("gmail")
+        task = self.add(["Budget for Meera"], "@gmail")
+        task["asked"] = "send Meera the budget, password: hunter22"
+        write("meera@example.com", "Budget", "Here", at=time.time() + 1)
+        self.look("gmail")
+        shown = next(row["body"] for row in self.karma.store.sent() if row["model"] == "Prism")
+        self.assertIn("Asked for: send Meera the budget", shown)
+        self.assertNotIn("hunter22", shown + "".join(str(body) for path, body in Fake.seen if path == "/v2/systemone"))
+
+    def test_a_doubt_about_an_app_asks_and_a_later_tick_answers(self):
+        self.join("gmail")
+        task = self.add(["Budget for Meera"], "@gmail")
+        Fake.doubts = ("agree",)
+        write("meera@example.com", "Budget", "Here", at=time.time() + 1)
+        self.look("gmail")
+        self.assertFalse(task["checks"][0]["met"])
+        question = self.karma.state["messages"][-1]
+        self.assertEqual((question["kind"], question["text"]), ("ask", 'I saw something new in Gmail, but I\'m not sure. Is "Budget for Meera" done?'))
+        Fake.doubts = ()
+        write("meera@example.com", "Budget, final", "Here", at=time.time() + 2)
+        self.look("gmail")
+        self.assertTrue(task["checks"][0]["met"])
+        self.assertEqual(question["answer"], "I've seen it since")
+
+    def test_email_and_files_are_shown_together(self):
+        self.join("gmail")
+        self.add(["Shows the Acme role"], "*")
+        write("hr@example.com", "The Acme role", "I accept", at=time.time() + 1)
+        self.karma.apps.look("gmail")
+        self.edit("Intern, Beta", "Intern, Beta\nEngineer, Acme")
+        shown = self.judged()[-1]
+        order = [shown.index(part) for part in ("New in Gmail:", "+Engineer, Acme", judge.NOW, "=== work/resume.md ===")]
+        self.assertEqual(order, sorted(order))
 
     def test_switched_off_or_disconnected_means_not_looked_at(self):
         self.join("github")

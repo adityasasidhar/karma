@@ -3,12 +3,21 @@
 import difflib
 import re
 
-from . import sarvam
+from . import files, sarvam
 
 MODEL = "sarvam-prism"
 
 TICK_AT = 0.90  # at or above: Karma ticks the check by itself
 ASK_AT = 0.50  # from here up to TICK_AT: Karma asks the user
+MAX_FILE = 8_000  # characters of one file shown as it is now
+MAX_ASIDE = 300  # characters of a change that seems to have nothing to do with the task
+NOW = "The changed files as they are now:"
+SECOND_LOOK = {  # asked about each check too, to catch a tick that's too early. Wordings chosen by trying them on evals.chain
+    "left": "Is any part of this still left to do",
+    "agree": "Looking at the files as they are now, would the person who asked agree that this is finished",
+    "touched": "Did the lines that were added or removed change this",
+    "apart": "Do none of the lines that were added or removed have to do with this",
+}
 YES_AT = 0.90  # how sure Prism must be that something said aloud was a yes
 
 SECRETS = [
@@ -43,9 +52,54 @@ def show_app(name, events):
     return redact("\n".join([f"New in {name}:", *(f"+{e['text']}" + (f'. It says: "{e["more"]}"' if e["more"] else "") for e in events)]))
 
 
-def build_request(task, diff, checks):
-    questions = {
-        f"check_{i}": {
+def as_it_is(text, added, wanted, name, limit=MAX_FILE):
+    """A changed file as it is now, so Prism can see what the diff doesn't show, such as a part that's still empty.
+
+    A long one keeps the lines that mention what the task is about, then its headings, then what's around each change.
+    """
+    lines, new = redact(text).splitlines(), set(added)
+    if sum(len(line) + 1 for line in lines) > limit:
+        tests = (lambda i: wanted & files.words(lines[i]), lambda i: re.match(r"\s*(#{1,6} |\\\w*section)", lines[i]),
+                 lambda i: any(line.strip() in new for line in lines[max(0, i - 8):i + 9]))
+        keep, room = set(), limit
+        for i in (i for test in tests for i in range(len(lines)) if test(i)):
+            if i not in keep and len(lines[i]) < room:
+                keep.add(i)
+                room -= len(lines[i]) + 1
+        lines = [line if i in keep else None for i, line in enumerate(lines)]
+        lines = [line if line is not None else "[...]" for i, line in enumerate(lines) if line is not None or i == 0 or lines[i - 1] is not None]
+    return f"=== {name} ===\n" + "\n".join(lines)
+
+
+def fit(first, parts, limit):
+    """Everything Prism is shown, as one text. Parts are (how much it has to do with the task, what changed, the file now), best first.
+
+    Each may take up to half of the room left, so the first can't use it all. Next to files that fit the task, the others are kept short.
+    """
+    changes, now, room, left_out = list(first), [], limit - sum(map(len, first)), 0
+    for score, change, body in parts:
+        if room < 2 * MAX_ASIDE:
+            left_out += 1
+            continue
+        aside = not score and parts[0][0]
+        body, most = "" if aside else body, MAX_ASIDE if aside else room // 2
+        change = change if len(change) <= most else change[:most] + "\n[cut]"
+        changes.append(change)
+        room -= len(change)
+        if body and len(body) <= room // 2:
+            now.append(body)
+            room -= len(body)
+    if left_out:
+        changes.append(f"{left_out} more changed files aren't shown.")
+    text = "\n\n".join(changes)[:limit]
+    return text + (f"\n\n{NOW}\n\n" + "\n\n".join(now) if now else "")
+
+
+def build_request(asked, evidence, checks):
+    """Is each check met, and is there a reason to doubt it? Prism goes by the question far more than by the criteria, so each doubt is a question."""
+    questions = {}
+    for i, check in enumerate(checks):
+        questions[f"check_{i}"] = {
             "type": "noul",
             "instructions": f"Does the change fully satisfy this check: {check}",
             "criteria": {
@@ -53,30 +107,35 @@ def build_request(task, diff, checks):
                 "false": "The diff is unrelated, only partly done, cosmetic, a placeholder, or a stated intention",
             },
         }
-        for i, check in enumerate(checks)
-    }
-    state = {"task": redact(task), "diff": redact(diff)}
-    return {"model": MODEL, "state": state, "questions": questions}
+        for key, question in SECOND_LOOK.items():
+            questions[f"{key}_{i}"] = {"type": "noul", "instructions": f"{question}: {check}"}
+    return {"model": MODEL, "state": {"task": redact(asked), "diff": redact(evidence)}, "questions": questions}
 
 
-def action_for(probability):
+def doubtful(left, agree, touched, apart):
+    """Something is still to do, or it was there already and the work was on something else. That last one takes both answers, as each alone is often wrong."""
+    return left >= 0.5 or agree < 0.5 or (apart >= 0.5 and touched < 0.5)
+
+
+def action_for(probability, doubt=False):
+    """What to do about a check. A doubt takes it one step down: from ticking to asking, and from asking to waiting."""
     if probability >= TICK_AT:
-        return "tick"
-    return "ask" if probability >= ASK_AT else "watch"
+        return "ask" if doubt else "tick"
+    return "ask" if probability >= ASK_AT and not doubt else "watch"
 
 
-def judge(task, diff, checks, send=None):
-    """Return one {check, probability, action} per check, in order."""
+def judge(asked, evidence, checks, send=None):
+    """Return one {check, probability, action} per check, in order. `asked` is what the person wants done, in their own words."""
     if not checks:
         return []
-    if not diff.strip():
+    if not evidence.strip():
         return [{"check": c, "probability": 0.0, "action": "watch"} for c in checks]
     send = send or sarvam.decide
-    answers = send(build_request(task, diff, checks))["answers"]
+    answers = {key: answer["noul"] for key, answer in send(build_request(asked, evidence, checks))["answers"].items()}
     results = []
     for i, check in enumerate(checks):
-        probability = answers[f"check_{i}"]["noul"]
-        results.append({"check": check, "probability": probability, "action": action_for(probability)})
+        doubt = doubtful(**{key: answers[f"{key}_{i}"] for key in SECOND_LOOK})
+        results.append({"check": check, "probability": answers[f"check_{i}"], "action": action_for(answers[f"check_{i}"], doubt)})
     return results
 
 

@@ -40,7 +40,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.fake.server_close)
         self.addCleanup(self.fake.shutdown)
         fake_sarvam.Fake.seen.clear()
-        fake_sarvam.Fake.lines, fake_sarvam.Fake.refuse, sarvam.rejected = [], False, False
+        fake_sarvam.Fake.lines, fake_sarvam.Fake.doubts, fake_sarvam.Fake.refuse, sarvam.rejected = [], (), False, False
         engine.QUIET, engine.SUGGEST_AFTER = 0.0, 0.05
         self.karma = engine.Karma(store.Store())
         self.addCleanup(self.karma.store.db.close)
@@ -63,6 +63,10 @@ class Base(unittest.TestCase):
         self.karma.confirm(draft["id"], draft["name"], list(checks), target or draft["options"][0]["path"])
         return self.karma.state["tasks"][-1]
 
+    def shown_to_prism(self):
+        """The evidence in each request to Prism, oldest first."""
+        return [json.loads(body)["state"]["diff"] for path, body in fake_sarvam.Fake.seen if path == "/v2/systemone"]
+
     def edit(self, old, new):
         self.resume.write_text(self.resume.read_text().replace(old, new))
         self.settle()
@@ -83,7 +87,7 @@ class Flow(Base):
         self.assertIn("work/resume.md", task["checks"][0]["proof"])
         self.assertIn("Engineer, Acme", task["checks"][0]["proof"])
 
-    def test_suggest_add_tick_and_undo(self):
+    def test_suggest_add_confirm_and_undo(self):
         task = self.add()
         self.settle()
         self.edit("Intern, Beta", "Intern, Beta\nEngineer, Acme")
@@ -93,11 +97,16 @@ class Flow(Base):
         self.karma.apply(message["suggestion"], "- Maintainer, Docling")
         self.assertIn("## Open source\n\n- Maintainer, Docling\n\n## Education", self.resume.read_text())
         self.settle()
+        self.assertFalse(task["checks"][1]["met"])  # Karma wrote it, so it's not for Karma to say
+        question = self.karma.state["messages"][-1]
+        self.assertEqual((question["kind"], question["check"]), ("ask", task["checks"][1]["id"]))
+        self.karma.answer(question["id"], True)
         self.assertTrue(all(c["met"] for c in task["checks"]))
         self.assertEqual(self.karma.state["messages"][-1]["kind"], "finished")
         self.karma.undo(message["suggestion"])
         self.assertEqual(self.resume.read_text(), before)
         self.assertFalse(task["checks"][1]["met"])
+        self.assertNotIn(question, self.karma.state["messages"])
 
     def test_a_file_that_cannot_be_saved_says_so(self):
         task = self.add()
@@ -489,6 +498,149 @@ class Memory(Base):
         self.assertIn("1 new line in work/resume.md", self.karma.task("7")["checks"][0]["proof"])
 
 
+class OwnDrafts(Base):
+    def add_draft(self, text="- Maintainer, Docling", checks=("Mentions the Docling work", "Mentions Kaggle")):
+        task = self.add(checks)
+        self.settle()
+        self.karma.draft(task["id"], task["checks"][0]["id"])
+        sid = self.karma.state["messages"][-1]["suggestion"]
+        self.karma.apply(sid, text)
+        self.settle()
+        return task, sid
+
+    def test_its_own_words_are_no_proof_until_someone_says_so(self):
+        task, _ = self.add_draft()
+        other = self.add(["Mentions the maintainer"])
+        self.edit("Intern, Beta", "Intern, Beta Labs")
+        self.assertFalse(task["checks"][0]["met"] or other["checks"][0]["met"])
+        self.assertNotIn("Docling", "".join(self.shown_to_prism()))
+        self.karma.answer(next(m for m in self.karma.state["messages"] if m.get("kind") == "ask")["id"], True)
+        self.edit("Intern, Beta Labs", "Intern, Beta Labs, Goa")
+        self.assertIn("Docling", self.shown_to_prism()[-1])
+
+    def test_only_blank_lines_are_not_worth_asking_about(self):
+        self.add_draft()
+        self.edit("## Education", "\n\n## Education")
+        self.assertEqual(self.shown_to_prism(), [])
+
+    def test_windows_line_endings_are_its_own_words_too(self):
+        self.resume.write_bytes(RESUME.replace("\n", "\r\n").encode())
+        self.add_draft("- Maintainer, Docling")
+        self.assertEqual(self.shown_to_prism(), [])
+
+    def test_words_you_changed_before_adding_are_yours(self):
+        task, _ = self.add_draft("- Maintainer of Docling since 2024")
+        self.assertEqual((task["checks"][0]["met"], task["checks"][0]["by"]), (True, "karma"))
+
+    def test_words_you_changed_in_the_file_are_yours(self):
+        task, _ = self.add_draft()
+        self.assertFalse(task["checks"][0]["met"])
+        self.edit("- Maintainer, Docling\n", "- Maintainer, Docling, since 2025\n")
+        self.assertEqual((task["checks"][0]["met"], task["checks"][0]["by"]), (True, "karma"))
+
+
+class Questions(Base):
+    def asked(self):
+        return [m for m in self.karma.state["messages"] if m.get("kind") == "ask"]
+
+    def unsure(self):
+        task = self.add(["Unsure about Acme"])
+        self.settle()
+        self.edit("Intern, Beta", "Intern, Acme")
+        self.assertEqual(len(self.asked()), 1)
+        return task["checks"][0]
+
+    def test_one_that_waits_is_not_asked_again(self):
+        check = self.unsure()
+        with mock.patch.object(engine, "ASK_AGAIN", 0.0):
+            self.edit("Acme", "Acme Ltd")
+        self.assertEqual(len(self.asked()), 1)
+        self.assertFalse(check["met"])
+
+    def test_after_not_yet_it_waits_for_a_better_reason(self):
+        check = self.unsure()
+        self.karma.answer(self.asked()[0]["id"], False)
+        with mock.patch.object(engine, "ASK_AGAIN", 0.0):
+            self.edit("Acme", "Acme Ltd")
+            self.assertEqual(len(self.asked()), 1)  # no surer than before
+            check["refused"]["probability"] = 0.5
+            self.edit("Acme Ltd", "Acme Limited")
+            self.assertEqual(len(self.asked()), 2)
+        self.karma.answer(self.asked()[1]["id"], False)
+        check["refused"]["probability"] = 0.5
+        self.edit("Acme Limited", "Acme")
+        self.assertEqual(len(self.asked()), 2)  # surer, but it was only just asked
+
+    def test_no_about_a_check_that_has_gone_is_fine(self):
+        self.unsure()
+        task = self.karma.state["tasks"][0]
+        self.karma.edit_checks(task["id"], [{"text": "Something else"}])
+        self.karma.answer(self.asked()[0]["id"], False)
+        self.assertEqual(self.asked()[0]["answer"], "Not yet")
+
+    def test_a_tick_answers_the_question(self):
+        check = self.unsure()
+        self.edit("Intern, Acme", "Unsure about Acme")
+        self.assertTrue(check["met"])
+        self.assertTrue(self.asked()[0]["answer"])
+
+    def test_a_doubt_takes_it_one_step_down(self):
+        for doubts, action in (((), "tick"), (("left",), "ask"), (("agree",), "ask"), (("touched",), "tick"), (("apart",), "tick"), (("touched", "apart"), "ask")):
+            with self.subTest(doubts):
+                fake_sarvam.Fake.doubts = doubts
+                self.assertEqual(judge.judge("Add Acme", "+Engineer, Acme", ["Shows Acme"])[0]["action"], action)
+        self.assertEqual(judge.action_for(0.6, doubt=True), "watch")
+
+
+class Evidence(Base):
+    def shown(self, task):
+        return self.karma.evidence(task)[0]
+
+    def test_work_is_not_lost_among_newer_files(self):
+        task = self.add(["Mentions the Docling work"], target="*")
+        self.resume.write_text(RESUME.replace("## Open source\n", "## Open source\n- Docling fixes\n"))
+        for i in range(30):
+            (self.work / f"day{i}.md").write_text(f"# Day {i}\n" + "- looked at the gauge again\n" * 200)
+        shown = self.shown(task)
+        self.assertIn("+- Docling fixes", shown)
+        self.assertIn("day29.md", shown)
+        self.assertLess(len(shown), engine.MAX_EVIDENCE + 1000)
+        self.settle()
+        self.assertTrue(task["checks"][0]["met"])
+
+    def test_the_file_as_it_is_now_comes_along(self):
+        task = self.add(["Mentions the Docling work"])
+        self.resume.write_text(RESUME.replace("ABC College", "ABC College, 2024"))
+        self.assertIn("Intern, Beta", self.shown(task).split(judge.NOW)[1])
+
+    def test_a_long_file_keeps_what_matters(self):
+        filler = "".join(f"line {i}\n" for i in range(3000))
+        self.resume.write_text(f"{RESUME}{filler}Docling, from before\n{filler}## The end\nlast\n")
+        task = self.add(["Mentions the Docling work"])
+        self.resume.write_text(self.resume.read_text().replace("last", "changed at last"))
+        now = self.shown(task).split(judge.NOW)[1]
+        for kept in ("Docling, from before", "## Open source", "## The end", "changed at last", "[...]"):
+            self.assertIn(kept, now)
+        self.assertNotIn("line 1500\n", now)
+        self.assertLess(len(now), judge.MAX_FILE + 200)
+
+    def test_their_own_words_go_along_unless_they_renamed_the_task(self):
+        self.assertEqual(self.add()["asked"], "update my resume")
+        self.karma.plan("update my resume")
+        draft = self.karma.state["messages"][-1]
+        self.karma.confirm(draft["id"], "Something else", ["Shows Acme"], "*")
+        self.assertNotIn("asked", self.karma.state["tasks"][-1])
+
+    def test_the_proof_quotes_the_right_line(self):
+        task = self.add(["Education is written", "Beta is removed"])
+        self.resume.write_text(RESUME.replace("Intern, Beta\n", "Chief of tides\n").replace("ABC College", "Kochi, with honours"))
+        _, changes = self.karma.evidence(task)
+        self.assertIn("Kochi, with honours", self.karma.proof(task["checks"][0], changes))
+        self.resume.write_text(RESUME.replace("Intern, Beta\n", ""))
+        _, changes = self.karma.evidence(task)
+        self.assertIn("1 line taken out of work/resume.md", self.karma.proof(task["checks"][1], changes))
+
+
 class Notifications(Base):
     def told(self):
         return [call.args for call in self.notes.call_args_list]
@@ -715,19 +867,24 @@ class Privacy(Base):
         (self.work / "link.md").symlink_to(outside)
         self.assertNotIn(str(self.work / "link.md"), files.walk(self.work).files)
 
-    def test_only_changes_are_sent_not_the_whole_file(self):
-        filler = "\n".join(f"line {i}" for i in range(200))
-        self.resume.write_text(RESUME + filler)
-        self.add()
+    def test_only_files_that_change_are_sent(self):
+        (self.work / "diary.md").write_text("Dear diary\n")
+        self.resume.write_text(RESUME + "api_key = abc123\n")
+        self.add(target="*")
         self.settle()
         self.edit("Intern, Beta", "Engineer, Acme")
-        self.assertNotIn("line 150", "".join(body for path, body in fake_sarvam.Fake.seen if path == "/v2/systemone"))
+        sent = "".join(body for path, body in fake_sarvam.Fake.seen if path == "/v2/systemone")
+        self.assertIn("ABC College", sent)
+        for kept in ("Dear diary", "abc123"):
+            self.assertNotIn(kept, sent)
 
     def test_everything_sent_is_logged(self):
         self.add()
         self.settle()
         self.edit("Intern, Beta", "Engineer, Acme")
         self.assertEqual(len(fake_sarvam.Fake.seen), len(self.karma.store.sent()))
+        logged = [sent["body"] for sent in self.karma.store.sent() if sent["model"] == "Prism"]
+        self.assertIn(self.shown_to_prism()[-1], logged[0])
 
     def test_home_and_hidden_folders_are_refused(self):
         (Path.home() / ".ssh" / "deep").mkdir(parents=True)
