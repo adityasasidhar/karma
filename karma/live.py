@@ -875,7 +875,8 @@ class Live:
             for task in state["tasks"][-25:]:
                 left, all_of = sum(not c["met"] for c in task["checks"]), len(task["checks"])
                 where = "anywhere you can look" if task["target"] == "*" else karma.label(task["target"])
-                out.append(f"- {task['name']} [{task['id']}] ({'finished' if not left else f'{left} of {all_of} left'}{f", due {due_label(task['due'])}" if left and task.get('due') else ''}), looking in {where}")
+                due = f", due {due_label(task['due'])}" if left and task.get("due") else ""
+                out.append(f"- {task['name']} [{task['id']}] ({'finished' if not left else f'{left} of {all_of} left'}{due}), looking in {where}")
                 out += [f"  - {c['text']} [{c['id']}]: {'done. ' + about_them(c['proof']) if c['met'] else 'not done yet, you are watching for it'}" for c in task["checks"] if left or len(state["tasks"]) < 8]
             plan, draft = self.plan(), self.draft()[1]
             spoken = NAMES.get(self.settings["last"][:2], "English")

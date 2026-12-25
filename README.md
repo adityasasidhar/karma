@@ -10,7 +10,7 @@ Tell Karma what you need to do, then just do it.<br>
 It watches the folders and apps you choose, notices when the work is finished, ticks it off and shows you the proof.
 
 [![Tests](https://github.com/adityasasidhar/karma/actions/workflows/tests.yml/badge.svg)](https://github.com/adityasasidhar/karma/actions/workflows/tests.yml)
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-3776AB?logo=python&logoColor=white)
 ![No dependencies](https://img.shields.io/badge/dependencies-none-17734a)
 ![Linux, macOS, Windows](https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-1f1b4d)
 ![Powered by Sarvam](https://img.shields.io/badge/powered%20by-Sarvam-F47A1F)
@@ -51,7 +51,7 @@ Keeping a to-do list is a chore of its own. You finish something, forget to tick
 
 ## Quick start
 
-You need **Python 3.11 or newer** and a **[Sarvam API key](https://indus.sarvam.ai/)**. There is nothing else to install.
+You need **Python 3.14 or newer** and a **[Sarvam API key](https://indus.sarvam.ai/)**. There is nothing else to install.
 
 ```bash
 git clone https://github.com/adityasasidhar/karma && cd karma

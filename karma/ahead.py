@@ -271,7 +271,7 @@ class Ahead:
 
         task = min(tasks, key=rank)
         due, done, days = task.get("due") or 0, met(task), int((now - task["created"]) // DAY)
-        why = (f"It{' was' if due < now else "'s"} due {due_label(due)}." if due else f"You're {done} of {len(task['checks'])} there, so it's close." if done
+        why = (("It was" if due < now else "It's") + f" due {due_label(due)}." if due else f"You're {done} of {len(task['checks'])} there, so it's close." if done
                else f"You added it {days} days ago and haven't started." if days >= 2 else "It's been waiting the longest." if len(tasks) > 1 else "It's the only thing open.")
         check = next(c["id"] for c in task["checks"] if not c["met"])
         drafted = any(s["check"] == check and s["status"] == "open" for s in karma.state["suggestions"].values())
