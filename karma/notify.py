@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 
 ICON = Path(__file__).parent / "web" / "icon-192.png"
-APPLE = ["on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run"]
+APPLE = b"on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run\n"
 # Windows ties a toast to an installed app, so this borrows PowerShell's own entry. Where toasts aren't available, a tray balloon does.
 WINDOWS = r"""
 $ErrorActionPreference = 'Stop'
@@ -45,12 +45,12 @@ def able():
 
 
 def command(title, body):
-    """What to run, and what to add to its environment. The words are always passed as data, never as part of a script."""
+    """What to run, what to add to its environment, and what to feed it. The words are always passed as data, never as part of a script."""
     if sys.platform == "darwin":
-        return [tool(), *(part for line in APPLE for part in ("-e", line)), title, body], {}
+        return [tool(), "-", title, body], {}, APPLE  # after "-", even a title like "-e ..." is only a word
     if sys.platform == "win32":
-        return [tool(), "-NoProfile", "-NonInteractive", "-Command", WINDOWS], {"KARMA_TITLE": title, "KARMA_BODY": body}
-    return [tool(), "--app-name=Karma", f"--icon={ICON}", "--", title, html.escape(body, quote=False)], {}
+        return [tool(), "-NoProfile", "-NonInteractive", "-Command", WINDOWS], {"KARMA_TITLE": title, "KARMA_BODY": body}, b""
+    return [tool(), "--app-name=Karma", f"--icon={ICON}", "--", title, html.escape(body, quote=False)], {}, b""
 
 
 def tidy(text, limit):
@@ -62,10 +62,10 @@ def deliver(title, body):
     """Show one notification. True when the system took it."""
     if not able():
         return False
-    words, extra = command(tidy(title, 80), tidy(body, 220) or "Karma")
+    words, extra, script = command(tidy(title, 80), tidy(body, 220) or "Karma")
     try:
         done = subprocess.run(
-            words, env={**os.environ, **extra}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
+            words, env={**os.environ, **extra}, input=script, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.TimeoutExpired):

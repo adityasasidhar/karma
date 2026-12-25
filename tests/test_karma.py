@@ -559,12 +559,12 @@ class AnySystem(unittest.TestCase):
         with mock.patch.object(notify, "tool", return_value="tool"):
             for system in ("linux", "darwin", "win32"):
                 with self.subTest(system), mock.patch.object(notify.sys, "platform", system):
-                    words, extra = notify.command(title, body)
+                    words, extra, script = notify.command(title, body)
                     if system == "win32":
                         self.assertEqual(extra, {"KARMA_TITLE": title, "KARMA_BODY": body})
                         self.assertEqual(words[-1], notify.WINDOWS)
                     elif system == "darwin":
-                        self.assertEqual(words[-2:], [title, body])
+                        self.assertEqual((words[1:], script), (["-", title, body], notify.APPLE))
                     else:
                         self.assertEqual(words[-3:-1], ["--", title])
                         self.assertIn("&lt;done&gt;", words[-1])
@@ -583,7 +583,12 @@ class AnySystem(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("KARMA_TRY_NOTIFICATION") and notify.able(), "shows a real notification")
     def test_a_real_notification(self):
-        self.assertTrue(notify.deliver(*self.TRICKY))
+        for title, body in (("Karma's tests", "A plain notification"), self.TRICKY):
+            with self.subTest(title):
+                if not notify.deliver(title, body):
+                    words, extra, script = notify.command(title, body)
+                    again = subprocess.run(words, env={**os.environ, **extra}, input=script, capture_output=True, timeout=30)
+                    self.fail(f"{again.returncode}: {again.stderr.decode(errors='replace')}")
 
     def test_a_browser_is_found_where_each_system_keeps_it(self):
         with tempfile.TemporaryDirectory() as temp:
