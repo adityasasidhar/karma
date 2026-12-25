@@ -96,6 +96,17 @@ class SentMail(Connected):
         self.assertEqual(len(self.judged()), 1)
         self.assertNotIn("Bose", self.judged()[0])
 
+    def test_a_busy_mailbox_leaves_room_for_the_files(self):
+        self.join("gmail")
+        self.add(["Shows the Acme role"], "*")
+        write("hr@example.com", "The Acme role", "I accept the Acme role", at=time.time() + 1)
+        for i in range(60):
+            write(f"{'someone' * 12}{i}@example.com", "Acme " + "news " * 30, "word " * 80, at=time.time() + 5 + i, attach=["a" * 90 + ".pdf"])
+        self.karma.apps.look("gmail")
+        self.edit("Intern, Beta", "Intern, Beta\nWriter, Gamma")
+        self.assertIn("Writer, Gamma", self.judged()[-1])
+        self.assertIn("I accept the Acme role", self.judged()[-1])  # the oldest, but the closest match
+
     def test_a_task_about_one_file_ignores_email(self):
         self.join("gmail")
         self.add(["Shows the Acme role"])
@@ -181,6 +192,16 @@ class Hub(Connected):
         self.assertIn('closed issue #5 "Fix the tides"', task["checks"][0]["proof"])
         self.assertEqual(self.judged(), [])  # no credits used
         self.assertEqual(self.karma.state["messages"][-1]["kind"], "finished")
+
+    def test_the_apps_own_word_is_heard_however_much_else_was_done(self):
+        Web.github = {"assigned": [issue(5, "Fix the tides")]}
+        self.join("github")
+        self.karma.track(self.karma.view()["due"][0]["item"])
+        now = time.time()
+        with mock.patch.object(engine.time, "time", lambda: now + 100):
+            Web.github = {"issues": [issue(5, "Fix the tides", closed=now + 2)], "prs": [pull(n, "Other", now + 3 + n, now + 4 + n, "SUCCESS") for n in range(20)]}
+            self.look("github")
+        self.assertTrue(self.karma.state["tasks"][-1]["checks"][0]["met"])
 
     def test_a_tick_the_user_took_back_is_asked_about(self):
         Web.github = {"assigned": [issue(5, "Fix the tides")]}

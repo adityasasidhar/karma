@@ -25,6 +25,7 @@ SUGGEST_GAP = 3600.0  # leave an unanswered suggestion alone this long before of
 RETRY_AFTER = 30.0
 ASK_AGAIN = 600.0
 MAX_EVIDENCE = 24_000
+MAX_FROM_APPS = 6_000  # of those, how many what was done in apps may take, so there's always room for the files
 WRITABLE = {".md", ".markdown", ".txt", ".tex", ".rst"}
 
 CHECKS_SCHEMA = {
@@ -618,9 +619,24 @@ class Karma:
         with self.lock:
             found = [e for name in self.apps.on() if task["target"] in ("*", f"@{name}") for e in self.state["apps"][name]["events"] if e["at"] >= task["created"]]
             if task["target"] == "*":  # most email has nothing to do with the task, so that stays here
-                about = files.words(" ".join([task["name"], *(c["text"] for c in task["checks"])])) - {"email", "emailed", "mail", "send", "sent", "subject", "attached", "gmail", "com"}
+                about = self.about(task) - {"email", "emailed", "mail", "send", "sent", "subject", "attached", "gmail", "com"}
                 found = [e for e in found if e["app"] != "gmail" or about & files.words(e["text"] + " " + e["more"])]
-        return sorted(found, key=lambda e: -e["at"])[:40]
+        return sorted(found, key=lambda e: -e["at"])
+
+    @staticmethod
+    def about(task):
+        """The words that matter for a task."""
+        return files.words(" ".join([task["name"], task.get("asked", ""), *(c["text"] for c in task["checks"])]))
+
+    def closest(self, task):
+        """As much of what was done in apps as there's room for: what matches the task best, and then the newest."""
+        about, left, chosen = self.about(task), MAX_FROM_APPS, []
+        for e in sorted(self.done_in_apps(task), key=lambda e: -len(about & files.words(f"{e['text']} {e['more']}"))):
+            left -= len(e["text"]) + len(e["more"]) + 20
+            if left < 0:
+                break
+            chosen.append(e)
+        return chosen
 
     def baseline(self, task):
         """Remember how things look now, so only work done from here on counts."""
@@ -728,8 +744,9 @@ class Karma:
             if made:
                 commits.append(judge.show_commits(os.path.basename(repo), made))
                 changes.append({"path": repo, "name": "commit " + made.split()[0], "added": made.splitlines(), "binary": False, "at": time.time()})
+        closest = self.closest(task)
         for name, app in self.apps.all.items():
-            did = [e for e in self.done_in_apps(task) if e["app"] == name]
+            did = [e for e in closest if e["app"] == name]
             if did:
                 commits.append(judge.show_app(app.name, did))
                 changes += [{"path": "", "name": app.name, "added": [f"{e['text']} {e['more']}"], "binary": False, "at": e["at"], "note": e["text"], "app": name} for e in did]
