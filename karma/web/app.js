@@ -65,6 +65,135 @@ const mark = (met) =>
     h("circle", { cx: 12, cy: 12, r: 10.8, fill: met ? "var(--done)" : "none", stroke: met ? "var(--done)" : "var(--line)", "stroke-width": 2 }),
     met && h("path", { d: "M7.4 12.4l3.2 3.2L16.8 9", fill: "none", stroke: "#fff", "stroke-width": 2.3, "stroke-linecap": "round", "stroke-linejoin": "round" }));
 
+/* ---------- smooth changes ---------- */
+
+// Messages are rebuilt when they change, so each new piece starts from where the old one was and glides on from there.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let ready = false; // nothing moves on the first draw
+const moves = () => ready && !still.matches && !document.hidden;
+const glide = (el, frames, options) => moves() ? el.animate(frames, { duration: 420, easing: "cubic-bezier(.35, .15, .15, 1)", ...options }) : null;
+const SHUT = { height: "0px", paddingTop: "0px", paddingBottom: "0px", marginBottom: "0px", opacity: 0, overflow: "clip" };
+function shape(el) {
+  const { height, paddingTop, paddingBottom, marginBottom, opacity } = getComputedStyle(el);
+  return { height, paddingTop, paddingBottom, marginBottom, opacity, overflow: "clip" };
+}
+const boxOf = (node) => node.querySelector(".card") ?? node;
+const tall = (el) => el.getBoundingClientRect().height;
+const foldOf = (row) => row.querySelector(":scope > .fold");
+const marksOf = (row) => [...row.querySelectorAll(".check > svg")];
+const isOpen = (row) => !!row.querySelector('[aria-expanded="true"]');
+
+function replace(old, node) {
+  const list = old.querySelector(".scroll"), at = list?.scrollTop, title = old.querySelector("h2")?.textContent;
+  const rows = new Map(), height = tall(boxOf(old)), opacity = getComputedStyle(old).opacity, top = old.getBoundingClientRect().top, boxTop = boxOf(old).getBoundingClientRect().top;
+  for (const row of old.querySelectorAll("[data-row]")) {
+    const fold = foldOf(row);
+    rows.set(row.dataset.row, { row, spot: row.getBoundingClientRect(), fold, shape: fold && shape(fold), open: isOpen(row), marks: marksOf(row).map((m) => m.getAttribute("aria-label")) });
+  }
+  old.replaceWith(node);
+  if (list && node.querySelector("h2")?.textContent === title) node.querySelector(".scroll")?.scrollTo(0, at);
+  if (!moves()) return;
+  if (opacity < 1) glide(node, { opacity: [opacity, 1] });
+  let folding = false;
+  for (const row of node.querySelectorAll("[data-row]")) {
+    const was = rows.get(row.dataset.row), fold = foldOf(row);
+    if (!was) { glide(row, { opacity: [0, 1] }, { delay: 160, fill: "backwards" }); continue; }
+    was.kept = true;
+    if (was.open !== isOpen(row)) {
+      const turn = row.querySelector(".turn"), angles = ["rotate(0deg)", "rotate(180deg)"];
+      if (turn) glide(turn, { transform: was.open ? angles.reverse() : angles });
+    }
+    if (fold) {
+      const from = was.shape ?? SHUT, to = shape(fold);
+      if (Math.abs(parseFloat(from.height) - parseFloat(to.height)) > 1 || from.opacity < 1) { glide(fold, [from, to]); folding = true; }
+    } else if (was.fold) {
+      was.fold.getAnimations().forEach((a) => a.cancel());
+      was.fold.inert = true;
+      row.append(was.fold);
+      glide(was.fold, [was.shape, SHUT]).onfinish = () => was.fold.remove();
+      folding = true;
+    }
+    const marks = marksOf(row);
+    if (marks.length === was.marks.length) marks.forEach((m, i) => {
+      if (m.getAttribute("aria-label") === was.marks[i]) return;
+      glide(m, { opacity: [0, 1], transform: ["scale(.4)", "none"] });
+      const button = m.parentNode.querySelector(".glass");
+      if (button) glide(button, { opacity: [0, 1] });
+    });
+  }
+  const from = node.getBoundingClientRect().top;
+  const shifts = [...node.querySelectorAll("[data-row]")].map((row) => [row, rows.get(row.dataset.row), row.getBoundingClientRect().top - from]);
+  for (const [row, was, at] of shifts) if (was && Math.abs(was.spot.top - top - at) > 1) glide(row, { transform: [`translateY(${was.spot.top - top - at}px)`, "none"] });
+  const box = boxOf(node), now = tall(box);
+  for (const { kept, row, spot } of rows.values()) if (!kept) { // fades inside its card, so it's clipped and carried along with it
+    row.removeAttribute("data-row");
+    row.classList.add("leaving");
+    row.inert = true;
+    row.style.top = `${spot.top - boxTop}px`;
+    box.append(row);
+    glide(row, { opacity: [getComputedStyle(row).opacity, 0] }, { duration: 180, easing: "ease-out", fill: "forwards" }).onfinish = () => row.remove();
+  }
+  if (folding || Math.abs(height - now) <= 1) return;
+  glide(box, { height: [`${height}px`, `${now}px`], overflow: ["clip", "clip"] });
+  if ([".field", ".undo", ".row", ".task"].some((s) => !old.querySelector(s) !== !node.querySelector(s))) for (const part of box.children) if (!part.matches("[data-row], .leaving")) glide(part, { opacity: [0, 1] });
+}
+
+const ghosts = h("div", { id: "ghosts", "aria-hidden": "true", inert: true });
+function vanish(node, was) {
+  node.remove();
+  if (!was || !moves()) return;
+  if (!ghosts.isConnected) thread.append(ghosts);
+  ghosts.append(node);
+  Object.assign(node.style, { width: `${was.width}px`, left: `${was.left - thread.getBoundingClientRect().left}px` });
+  glide(node, { opacity: [getComputedStyle(node).opacity, 0] }, { duration: 180, easing: "ease-out", fill: "forwards" }).onfinish = () => node.remove();
+  return () => { node.style.top = `${was.top - thread.getBoundingClientRect().top + thread.scrollTop}px`; };
+}
+
+const slides = new Set();
+function slide(node, by) {
+  const move = glide(node, { transform: [`translateY(${by}px)`, "none"] }, { duration: 420 + Math.min(260, Math.abs(by) / 4) });
+  if (!move) return;
+  slides.add(move);
+  move.onfinish = () => slides.delete(move);
+}
+function settle(rows, before) {
+  // Everything on screen starts where it was a moment ago. New messages come in with their neighbours.
+  if (!moves()) return;
+  const area = thread.getBoundingClientRect(), most = area.height * 3;
+  const placed = rows.map(([key]) => {
+    const { node } = drawn.get(key), now = node.getBoundingClientRect(), was = before.get(key);
+    return { node, now, by: was && Math.max(-most, Math.min(most, was.top - now.top)) };
+  });
+  let near = placed.find((p) => p.by !== undefined)?.by ?? 0, fresh = 0;
+  for (const { node, now, by } of placed) {
+    const seen = (top) => top < area.bottom && top + now.height > area.top;
+    if (by === undefined) {
+      slide(node, near + 12);
+      glide(node, { opacity: [0, 1] }, { delay: 70 * fresh++, fill: "backwards" });
+    } else {
+      near = by;
+      if (Math.abs(by) > 1 && (seen(now.top) || seen(now.top + by))) slide(node, by);
+    }
+  }
+}
+
+let following = 0;
+function follow(step) {
+  // Keeps something in view while it grows, until it's done or the person scrolls.
+  const mine = ++following, end = performance.now() + (moves() ? 460 : 0);
+  const tick = () => { if (mine !== following) return; step(); if (performance.now() < end) requestAnimationFrame(tick); };
+  tick();
+}
+for (const event of ["wheel", "touchmove", "keydown"]) thread.addEventListener(event, () => { following++; }, { passive: true });
+
+function relabel(el, text) {
+  if (el.textContent === text) return;
+  const width = el.offsetWidth;
+  el.textContent = text;
+  if (width && el.matches("button")) glide(el, { width: [`${width}px`, `${el.offsetWidth}px`], overflow: ["clip", "clip"] });
+  else glide(el, { opacity: [0, 1] });
+}
+
 /* ---------- talking to the laptop ---------- */
 
 async function act(action, data = {}) {
@@ -125,16 +254,16 @@ function taskRow(task, key, startOpen) {
     ui.open[key] = !open;
     delete ui.editing[key];
     render();
-    if (!open) document.querySelector(`[data-task="${key}"]`)?.scrollIntoView({ block: "nearest" });
+    if (!open) follow(() => document.querySelector(`[data-row="${key}"]`)?.scrollIntoView({ block: "nearest" }));
   };
   const { from, age } = growth(task);
-  const row = h("div", { class: "task", "data-task": key },
+  const row = h("div", { class: "task", "data-row": key },
     h("button", { type: "button", class: "head", "aria-expanded": String(open), onclick: toggle },
       flower(54, task.met / task.checks.length, from, age),
       h("span", {}, h("b", {}, task.name), h("span", { class: "mut" }, task.status)),
       icon(ICONS.down, 18, { class: "turn" })));
   if (!open) return row;
-  const body = h("div", { class: "body" });
+  const body = h("div", { class: "body fold" });
   if (edits) {
     edits.forEach((check, i) => body.append(h("div", { class: "edit" },
       h("input", { class: "field", "aria-label": `Check ${i + 1}`, placeholder: "What would prove it?", value: check.text, maxlength: 120, oninput: (e) => { check.text = e.target.value; } }),
@@ -160,7 +289,7 @@ function taskRow(task, key, startOpen) {
   return row;
 }
 function removedRow() {
-  return S.removed && h("div", { class: "task pad" },
+  return S.removed && h("div", { class: "task pad", "data-row": "removed" },
     h("div", { class: "undo" }, h("span", { class: "mut" }, `Deleted "${S.removed}"`), glass("Undo", () => act("restore"))));
 }
 function draftCard(m) {
@@ -208,10 +337,10 @@ function sentCard() {
   if (!S.sent.length) return h("div", { class: "card pad mut" }, "Nothing has been sent yet.");
   return h("div", { class: "card" }, h("div", { class: "pad" }, S.sent.map((x) => {
     const open = ui.sent[x.id];
-    return h("div", { class: "line" },
+    return h("div", { class: "line", "data-row": `sent${x.id}` },
       h("button", { type: "button", class: "sent", "aria-expanded": String(!!open), onclick: () => { ui.sent[x.id] = !open; render(); } },
         h("span", {}, h("b", {}, x.what), h("span", { class: "mut" }, `${x.why}, ${x.model}`)), h("time", { class: "mut" }, time(x.at))),
-      open && h("pre", {}, x.body || "The recording isn't kept."));
+      open && h("pre", { class: "fold" }, x.body || "The recording isn't kept."));
   })));
 }
 function placesCard(m) {
@@ -320,13 +449,17 @@ function render(force = false) {
   if (S.trouble && (S.key || !S.local)) rows.push(["trouble", S.trouble, () => talk(`${S.trouble} I'll keep trying.`, null, true)]);
 
   const keep = new Set(rows.map(([key]) => key));
-  for (const [key, old] of drawn) if (!keep.has(key)) { old.node.remove(); drawn.delete(key); }
+  const spots = new Map(moves() ? [...drawn].map(([key, { node }]) => [key, node.getBoundingClientRect()]) : []);
+  for (const move of slides) move.cancel();
+  slides.clear();
+  const gone = [];
+  for (const [key, old] of drawn) if (!keep.has(key)) { gone.push(vanish(old.node, spots.get(key))); drawn.delete(key); }
   let before = null, added = false;
   for (const [key, sig, make] of rows) {
     let now = drawn.get(key);
     if (!now || now.sig !== sig || (force && now.sig !== sig)) {
       const node = make();
-      if (now) now.node.replaceWith(node); else added = true;
+      if (now) replace(now.node, node); else added = true;
       now = { sig, node };
       drawn.set(key, now);
     }
@@ -334,16 +467,20 @@ function render(force = false) {
     if (spot !== now.node) thread.insertBefore(now.node, spot);
     before = now.node;
   }
-  if (added || render.last !== last) thread.scrollTop = thread.scrollHeight;
+  const end = before;
+  if (end && (added || render.last !== last)) follow(() => { thread.scrollTop = end.offsetTop + end.offsetHeight + 18 - thread.clientHeight; });
   render.last = last;
+  gone.forEach((place) => place?.());
+  settle(rows, spots);
 
   const on = S.folders.filter((f) => f.on).length;
-  $("status").textContent = offline ? (S.local ? "Karma isn't running" : "Laptop asleep or offline")
+  relabel($("status"), offline ? (S.local ? "Karma isn't running" : "Laptop asleep or offline")
     : !S.started ? "Not watching yet" : S.paused ? "Paused" : !on ? "Not watching"
-    : S.local ? `Watching ${on} ${on === 1 ? "place" : "places"}` : "Laptop connected";
+    : S.local ? `Watching ${on} ${on === 1 ? "place" : "places"}` : "Laptop connected");
   $("places").disabled = !S.started || offline;
   $("pause").hidden = !S.started;
-  $("pause").textContent = S.paused ? "Start again" : "Pause";
+  relabel($("pause"), S.paused ? "Start again" : "Pause");
+  ready = true;
 }
 
 /* ---------- header and composer ---------- */
@@ -375,9 +512,10 @@ $("places").onclick = () => act("places");
 const input = $("message");
 const canRecord = window.isSecureContext && navigator.mediaDevices && window.MediaRecorder;
 function buttons() {
-  const typed = !!input.value.trim();
+  const typed = !!input.value.trim(), swapped = $("send").hidden === typed;
   $("send").hidden = !typed;
   $("mic").hidden = typed || !canRecord;
+  if (swapped) glide($(typed ? "send" : "mic"), { opacity: [0, 1], transform: ["scale(.6)", "none"] }, { duration: 220 });
 }
 input.oninput = buttons;
 buttons();

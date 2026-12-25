@@ -41,8 +41,10 @@ h1 { margin: 0; font: 600 24px/1 Eczar, serif; padding-top: 3px; }
 .pill:disabled { opacity: .5; cursor: default; }
 #pause { justify-self: end; background: var(--pause); font-size: 15.5px; white-space: nowrap; }
 
-#thread { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 28px 22px 18px; display: flex; flex-direction: column; gap: 16px; -webkit-mask-image: linear-gradient(transparent 0, #000 28px calc(100% - 18px), transparent 100%); mask-image: linear-gradient(transparent 0, #000 28px calc(100% - 18px), transparent 100%); }
+#thread { position: relative; flex: 1 1 0; min-height: 0; overflow-y: auto; scroll-padding: 28px 0 18px; padding: 28px 22px 18px; display: flex; flex-direction: column; gap: 16px; -webkit-mask-image: linear-gradient(transparent 0, #000 28px calc(100% - 18px), transparent 100%); mask-image: linear-gradient(transparent 0, #000 28px calc(100% - 18px), transparent 100%); }
 #thread > * { flex: none; width: 100%; max-width: 620px; margin-inline: auto; }
+#thread > #ghosts { position: absolute; top: 0; left: 0; margin: 0; height: 0; max-width: none; }
+#ghosts > * { position: absolute; }
 #thread::before { content: ""; flex: 1 1 0; }
 .karma { font-size: 18px; }
 .karma p { margin: 0; max-width: 33ch; overflow-wrap: anywhere; }
@@ -52,7 +54,8 @@ h1 { margin: 0; font: 600 24px/1 Eczar, serif; padding-top: 3px; }
 .note { text-align: center; font-size: 15px; color: var(--mut); }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
-.card { background: var(--card); border-radius: 26px; box-shadow: var(--shadow); }
+.card { position: relative; background: var(--card); border-radius: 26px; box-shadow: var(--shadow); }
+.leaving { position: absolute; left: 0; width: 100%; border-top: 0 !important; }
 .pad { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
 .card h2 { margin: 0; font-size: 17.5px; font-weight: 600; line-height: 1.3; }
 .mut { color: var(--mut); font-size: 15.5px; }
@@ -66,7 +69,7 @@ h1 { margin: 0; font: 600 24px/1 Eczar, serif; padding-top: 3px; }
 .head { width: 100%; padding: 14px 18px; border: 0; border-radius: 26px; background: transparent; text-align: left; display: flex; align-items: center; gap: 14px; }
 .head > span { flex: 1 1 auto; min-width: 0; }
 .head b { display: block; font-size: 17.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.head svg.turn { flex: none; transition: transform .15s; }
+.head svg.turn { flex: none; }
 .head[aria-expanded="true"] svg.turn { transform: rotate(180deg); }
 .body { padding: 0 18px 16px; display: flex; flex-direction: column; gap: 12px; }
 .check { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 2px 12px; }
@@ -105,7 +108,8 @@ pre { margin: 0 0 12px; padding: 12px 14px; max-height: 260px; overflow: auto; b
 #mic[aria-pressed="true"] { background: var(--mic); }
 #send span { width: 36px; height: 36px; border-radius: 50%; background: var(--main); color: var(--on-main); display: grid; place-items: center; }
 
-.pill, .icon, .head, #send span { transition: transform .12s, box-shadow .15s; }
+.pill, .icon, .head, #send span { transition: transform .18s, box-shadow .2s, background-color .2s, opacity .2s; }
+.link, #status { transition: text-decoration-color .2s; }
 .pill:active:enabled, .icon:active { transform: scale(.95); }
 .head:active { transform: scale(.99); }
 @media (hover: hover) {
