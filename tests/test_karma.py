@@ -193,15 +193,61 @@ class Flow(Base):
     def test_tasks_that_sound_like_questions_are_still_tasks(self):
         tasks = ["Write the proof for theorem 2", "Add a privacy policy to the site", "Finish the list of references", "Update the tasks page",
                  "Write what I see in the lab report", "Send my list of papers to Ravi", "Show the proof of lemma 3 in the notes",
-                 "List the tasks for the sprint", "Write down what is left to pack", "Create a folder for the photos"]
+                 "List the tasks for the sprint", "Write down what is left to pack", "Create a folder for the photos",
+                 "Help Ravi with his essay", "Help me finish my README", "Write the help page", "Write up what this app can do", "Add an about page"]
         questions = {"what's on my list?": "list", "What\u2019s on my list": "list", "my tasks": "list", "show me my to-do list": "list", "what's left?": "list",
                      "what is next": "list", "what have you sent?": "sent", "What do you see?": "sent", "privacy": "sent", "why did you tick that?": "proof",
-                     "Why?": "proof", "show me the proof": "proof", "add a folder": "places", "where do you look?": "places"}
+                     "Why?": "proof", "show me the proof": "proof", "add a folder": "places", "where do you look?": "places",
+                     **dict.fromkeys(["what can you do ?", "What can you do?", "Hey Karma, what can you do for me?", "what do you do", "help", "can you help me?", "how does this work?",
+                                      "who are you", "What is Karma?", "what\u2019s this", "how do I use this?", "tell me what you can do", "what can I ask you?"], "help")}
         self.assertEqual({t: engine.question(t) for t in tasks}, dict.fromkeys(tasks))
         self.assertEqual({q: engine.question(q) for q in questions}, questions)
         self.karma.hear(tasks[0])
         self.wait_until_idle()
         self.assertEqual(self.karma.state["messages"][-1]["kind"], "draft")
+
+
+class Help(Base):
+    def kinds(self):
+        return [m.get("kind") for m in self.karma.state["messages"] if m["role"] == "karma"]
+
+    def test_it_says_what_it_can_do_without_asking_sarvam(self):
+        before = len(fake_sarvam.Fake.seen)
+        self.karma.hear("what can you do ?")
+        self.wait_until_idle()
+        self.assertEqual(self.kinds()[-1], "help")
+        self.assertEqual(len(fake_sarvam.Fake.seen), before)
+
+    def test_it_understands_the_question_in_other_words(self):
+        self.karma.hear("Tum kya kar sakte ho?")
+        self.wait_until_idle()
+        self.assertEqual(self.kinds()[-1], "help")
+        self.karma.hear("what's the weather")
+        self.wait_until_idle()
+        self.assertIn("what can you do?", self.karma.state["messages"][-1]["text"])
+
+    def test_it_can_be_asked_before_the_start(self):
+        self.karma.state["started"] = False
+        self.karma.hear("What can you do?")
+        self.assertEqual(self.kinds()[-2], "help")
+        self.assertIn("Pick where I may look", self.karma.state["messages"][-1]["text"])
+
+
+class Checks(Base):
+    def test_a_commit_is_checked_only_when_it_was_asked_for(self):
+        both = ["Cover letter is written", " Cover letter is committed "]
+        self.assertEqual(engine.wanted("Write a cover letter", both), both[:1])
+        self.assertEqual(engine.wanted("Write a cover letter and commit it", both), [c.strip() for c in both])
+        self.assertEqual(engine.wanted("\u092c\u0917 \u0920\u0940\u0915 \u0915\u0930\u0915\u0947 \u0915\u092e\u093f\u091f \u0915\u0930\u0928\u093e \u0939\u0948", ["Fix is committed"]), ["Fix is committed"])
+        self.assertEqual(engine.wanted("Fix the bug", ["Fix is committed", ""]), ["Fix is committed"])  # better than none
+        self.assertEqual(engine.wanted("Write my push-up plan", ["Push-up plan is written"]), ["Push-up plan is written"])
+
+    def test_the_card_leaves_the_stray_one_out(self):
+        plan = {"is_task": True, "about_karma": False, "name": "Update my resume", "checks": ["Resume is updated", "Commits the resume update"]}
+        with mock.patch.object(sarvam, "write_json", return_value=plan):
+            self.karma.hear("Update my resume")
+            self.wait_until_idle()
+        self.assertEqual(self.karma.state["messages"][-1]["checks"], ["Resume is updated"])
 
 
 class NotNewWork(Base):

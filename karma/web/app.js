@@ -238,6 +238,12 @@ const keyAsk = (text) => talk(S.rejected ? "Paste another API key to keep going.
 /* ---------- the thread ---------- */
 
 const talk = (text, card, error) => h("div", { class: `karma stack${error ? " error" : ""}` }, text && h("p", {}, text), card);
+const tries = (...texts) => h("div", { class: "row" }, texts.map((x) => pill(x, () => say(x))));
+const HELP = [
+  ["I tick it off, with proof", "A file you saved or a commit has to show it's done. If I'm not sure, I ask."],
+  ["I can draft what's missing", "Once part of a task is done. It goes in your file only when you tap Add."],
+  ["I only look in the folders you pick", "I can't see websites, email or calls. For those, open the task and tap Mark done."],
+];
 function build(m) {
   if (m.role === "user") return h("div", { class: "me" }, h("span", {}, m.text));
   const task = m.task && S.tasks.find((t) => t.id === m.task);
@@ -251,7 +257,10 @@ function build(m) {
       pill("Yes, it's done", () => act("answer", { message: m.id, yes: true }), true), pill("Not yet", () => act("answer", { message: m.id, yes: false }))));
     case "sent": return talk(m.text, sentCard());
     case "places": return talk(m.text, placesCard(m));
-    case "examples": return talk(m.text, h("div", { class: "row" }, ["Update my resume", "Finish my README"].map((x) => pill(x, () => say(x)))));
+    case "examples": return talk(m.text, tries("Update my resume", "Finish my README"));
+    case "help": return talk(m.text, h("div", { class: "stack" },
+      h("div", { class: "card pad" }, HELP.map(([what, more]) => h("div", {}, h("b", {}, what), h("div", { class: "mut" }, more)))),
+      S.started && tries("Update my resume", "Finish my README", "What's on my list?")));
     default: return talk(m.text, null, m.error);
   }
 }
@@ -263,6 +272,7 @@ function depends(m) {
   if (m.kind === "list") return [m, S.tasks, S.removed, S.busy, own, edits];
   if (["task", "finished", "ask"].includes(m.kind)) return [m, S.tasks.find((t) => t.id === m.task), S.removed, S.busy, own, edits];
   if (m.kind === "suggestion") return [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined];
+  if (m.kind === "help") return [m, S.started];
   if (m.kind === "sent") return [m, S.sent.map((x) => x.id), ui.sent];
   if (m.kind === "places") return [m, S.folders, S.notify, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
   return m;

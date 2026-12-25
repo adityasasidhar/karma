@@ -106,6 +106,7 @@ Got one wrong? Tap **That's wrong**. To add a folder, switch one off or turn off
 
 | Say | Karma shows |
 |---|---|
+| "What can you do?" | What it does and can't do, with examples to tap |
 | "What's on my list?" | Every task and how far along it is |
 | "Why did you tick the resume one?" | The proof |
 | "What have you sent?" | The latest requests to Sarvam |
@@ -143,6 +144,7 @@ Karma's own screen is served only to devices you paired, and only to your laptop
 python3 -m unittest        # no key needed; uses a stand-in for Sarvam
 python3 -m evals.run       # uses your key: real work against fake-outs
 python3 -m evals.drafts    # uses your key: does it draft the piece that's missing?
+python3 -m evals.checks    # uses your key: do the checks match what was asked?
 ```
 
 `evals.run` is the important one. It puts real work next to fake-outs: typo fixes, placeholders, plans, commits that say the fix is still broken, and a file that tries to talk Karma into a tick. It fails if any fake-out gets ticked.

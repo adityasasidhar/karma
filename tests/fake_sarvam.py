@@ -40,9 +40,11 @@ class Fake(BaseHTTPRequestHandler):
             if body["response_format"]["json_schema"]["name"] == "line":
                 content = self.lines.pop(0) if self.lines else self.line
             elif "weather" in text:
-                content = {"is_task": False, "name": "", "checks": []}
+                content = {"is_task": False, "about_karma": False, "name": "", "checks": []}
+            elif "kya kar" in text:
+                content = {"is_task": False, "about_karma": True, "name": "", "checks": []}
             else:
-                content = {"is_task": True, "name": "Update my resume", "checks": ["Shows the Acme role", "Mentions the Docling work"]}
+                content = {"is_task": True, "about_karma": False, "name": "Update my resume", "checks": ["Shows the Acme role", "Mentions the Docling work"]}
             reply = {"choices": [{"message": {"content": json.dumps(content)}}]}
         else:
             reply = {"transcript": "Update my resume"}

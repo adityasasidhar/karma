@@ -27,9 +27,10 @@ WRITABLE = {".md", ".markdown", ".txt", ".tex", ".rst"}
 CHECKS_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["is_task", "name", "checks"],
+    "required": ["is_task", "about_karma", "name", "checks"],
     "properties": {
         "is_task": {"type": "boolean"},
+        "about_karma": {"type": "boolean"},
         "name": {"type": "string"},
         "checks": {"type": "array", "items": {"type": "string"}},
     },
@@ -38,10 +39,18 @@ CHECKS_PROMPT = (
     "You turn a to-do into a short checklist that a program can verify by looking only at changes to the user's files "
     "and their git commit messages. Reply in English.\n"
     "is_task: false for greetings, thanks, questions or chat; true for anything the user wants to get done.\n"
+    "about_karma: true only when the user asks what you are, what you can do or how you work, in any language. You are Karma, "
+    "an app that watches the user's files and ticks off their to-dos.\n"
     "name: the task as a short instruction, at most 8 words, in sentence case.\n"
-    "checks: 1 to 4 results, each under 9 words, each something visible in a changed file or a commit, such as "
-    "'Shows the new job title' or 'Fix is committed'. Use only what the user said. Never add extra requirements, "
-    "quality judgements or steps. If the user named one result, give one check."
+    "checks: 1 to 4 results, each under 9 words, each something visible in a changed file. Name the exact thing the user "
+    "named, in their words, with one check for each thing they want done, not for the file it goes in. If they named one "
+    "thing, give one check. Never add anything they did not say, such as a detail, a quality or an extra step. Mention a "
+    "commit only if the user says commit, push or merge.\n"
+    "Examples:\n"
+    '"Add my Python course and my Delhi trip to my portfolio" gives checks "Shows the Python course" and "Shows the Delhi trip".\n'
+    '"Update my profile page" gives the check "Profile page is updated".\n'
+    '"Finish the survey summary" gives the check "Survey summary is finished".\n'
+    '"Fix the crash on startup and commit it" gives checks "Startup crash is fixed" and "Fix is committed".'
 )
 LINE_PROMPT = (
     "You help someone finish a file. One thing is still missing from it. Write only that missing thing, as 1 to 4 new "
@@ -52,6 +61,7 @@ LINE_PROMPT = (
     'Answer: {"text": "- Kaggle award, [YOUR COMPETITION], [YOUR YEAR]", "after": "## Awards"}'
 )
 DRAFT_TRIES = 3
+COMMIT = re.compile(r"\b(commit|push|merg)|\u0915\u092e\u093f\u091f|\u092a\u0941\u0936", re.I)
 HEADING = re.compile(r"\s*(#{1,6} |\\(sub)*section|\\chapter)")
 UNFILLED = re.compile(r"\[YOUR\b[^\]\n]*\]")  # a gap Karma left in a draft for the user to fill
 OTHER_GAP = re.compile(r"(?<![\w\])}\\])\[(?!YOUR\b)([A-Z][A-Z0-9 _/'-]{2,})\](?!\(|\[|:\s*http)")  # the same, but not marked as one
@@ -59,6 +69,8 @@ LINK = re.compile(r"https?://[^\s)<>\"'`]+")
 
 # Questions to Karma, matched as whole questions so that tasks which mention a list or a proof stay tasks.
 LISTS = r"(list|tasks|to-?dos?|to-?do list|task list)"
+HEY = r"((hi|hey|hello|ok|okay|so)\b[ ,.!]*)?(karma\b[ ,.!]*)?"
+IT = r"(you|karma|it|this|this app|this thing)"
 QUESTIONS = {
     "proof": [r"why", r"why (did|do|is|was|are|have|has|didn't|isn't|haven't)\b.*", r"(the |your )?proof", r"how do you know\b.*",
               r"(show|give) me (the |your |some )?proof\b.*", r"(what's|what is|where's|where is) (the |your )?proof\b.*"],
@@ -68,6 +80,11 @@ QUESTIONS = {
              r"show me what you('ve| have)? (sent|shared)\b.*"],
     "places": [r"(add|change|pick|choose|edit|manage|show|remove)( me| a| my| the| your| another| more| new| watched)* folders?",
                r"(where|which folders|what folders) (do|can|may|are) you (look|see|watch|looking|watching)( at| in)?"],
+    "help": [HEY + form for form in (
+        r"help( me)?( out)?", r"(can|could) you help( me)?( out)?", r"how (can|do|could) you help( me)?",
+        rf"what (else )?(can|do|does|could) {IT} (actually |even )?do( for me| here| exactly)?", rf"(tell|show) me what {IT} (can )?do(es)?",
+        r"what can i (do|ask|say|type)( you| to you| here| with (you|karma|this))?", rf"(what|who)('s|'re| is| are) {IT}( for| about| exactly)?",
+        rf"how (do|does) {IT} work", rf"how (do|can|should|to)( i)? use {IT}")],
 }
 
 
@@ -91,6 +108,12 @@ def question(text):
     """Which question to Karma this is, or None when it could be something to get done."""
     said = re.sub(r"\s+", " ", text.lower().replace("\u2019", "'")).strip(" .!?")
     return next((kind for kind, forms in QUESTIONS.items() if any(re.fullmatch(form, said) for form in forms)), None)
+
+
+def wanted(text, checks):
+    """The checks worth keeping. One about a commit nobody mentioned would keep a task from ever finishing."""
+    checks = [str(c).strip()[:120] for c in checks if str(c).strip()]
+    return ((checks if COMMIT.search(text) else [c for c in checks if not COMMIT.search(c)]) or checks)[:4]
 
 
 def inside(path, folder):
@@ -239,7 +262,7 @@ class Karma:
             self.state["started"] = True
             if first:
                 self.say("Thanks. I send Sarvam your messages and what changes in those folders, with a few lines around it. I skip files that look like secrets and blank out any keys I recognise.")
-                self.say('What do you want to get done first? You can also ask me "what\'s on my list?" or "what have you sent?"', kind="examples")
+                self.say('What do you want to get done first? You can also ask me "what can you do?" or "what have you sent?"', kind="examples")
 
     def toggle_folder(self, path):
         with self.lock:
@@ -257,8 +280,12 @@ class Karma:
             self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "examples"]
             self.say(text, role="user")
             low, asked = text.lower(), question(text)
+            if asked == "help":
+                self.show_help()
             if not self.state["started"]:
                 self.say("Pick where I may look first, then we can start.")
+            elif asked == "help":
+                pass  # already answered, since it's worth asking before the start too
             elif asked == "proof":
                 self.show_proof(low)
             elif asked == "list":
@@ -275,6 +302,9 @@ class Karma:
                 self.say("Anytime." if low[0] in "tognc" else "Hi. What do you need to get done?")
             else:
                 self.in_background(self.plan, text)
+
+    def show_help(self):
+        self.say("Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.", kind="help")
 
     def show_places(self, text="This is where I may look:"):
         with self.lock:
@@ -295,9 +325,12 @@ class Karma:
         safe = judge.redact(text)
         self.store.log_sent("Sarvam 105B", "Your message", "To work out what done looks like", safe)
         plan = sarvam.write_json(CHECKS_PROMPT, safe, "plan", CHECKS_SCHEMA)
-        checks = [str(c).strip()[:120] for c in plan.get("checks", []) if str(c).strip()][:4]
+        checks = wanted(text, plan.get("checks", []))
         if not plan.get("is_task"):
-            self.say('I\'m best with things you need to get done. Tell me one and I\'ll watch for it, or ask "what\'s on my list?"')
+            if plan.get("about_karma"):
+                self.show_help()
+            else:
+                self.say('I\'m best with things you need to get done. Tell me one and I\'ll watch for it, or ask "what can you do?"')
             return
         found = [path for root in self.roots() for path in self.walk(root).files]
         options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, found)]
