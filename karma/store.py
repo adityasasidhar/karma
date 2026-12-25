@@ -46,6 +46,12 @@ class Store:
             self.db.executemany("insert into snapshots values (?, ?, ?, ?, ?)", [(task, *f) for f in files])
             self.db.commit()
 
+    def remember(self, task, files):
+        """Add files to a baseline without touching what it already holds."""
+        with self.lock:
+            self.db.executemany("insert or ignore into snapshots values (?, ?, ?, ?, ?)", [(task, *f) for f in files])
+            self.db.commit()
+
     def snapshots(self, task):
         with self.lock:
             rows = self.db.execute("select path, mtime, size, body from snapshots where task = ?", (task,)).fetchall()

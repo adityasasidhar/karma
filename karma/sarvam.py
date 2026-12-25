@@ -10,6 +10,7 @@ from pathlib import Path
 
 BASE = os.environ.get("SARVAM_BASE_URL", "https://api.sarvam.ai")
 RETRY_ON = {429, 502, 503}
+rejected = False  # Sarvam refused the key last time, so the screen should ask for another
 
 
 class SarvamError(RuntimeError):
@@ -34,6 +35,7 @@ def has_key():
 
 
 def _send(path, data, content_type, attempts=3):
+    global rejected
     if not has_key():
         raise SarvamError("No Sarvam API key yet.")
     headers = {"Content-Type": content_type, "api-subscription-key": os.environ["SARVAM_API_KEY"]}
@@ -42,10 +44,12 @@ def _send(path, data, content_type, attempts=3):
         try:
             request = urllib.request.Request(BASE + path, data=data, headers=headers)
             with urllib.request.urlopen(request, timeout=75) as response:
+                rejected = False
                 return json.load(response)
         except urllib.error.HTTPError as error:
             if error.code not in RETRY_ON or last:
                 if error.code in (401, 403):
+                    rejected = True
                     raise SarvamError("Sarvam didn't accept the API key.") from error
                 if error.code == 402:
                     raise SarvamError("Your Sarvam credits have run out.") from error

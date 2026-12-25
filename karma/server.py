@@ -184,6 +184,9 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 karma.toggle_folder(do["path"])
             elif action == "key":
                 save_key(str(do["key"]))
+                karma.trouble = ""
+            elif action == "places":
+                karma.show_places()
             elif action == "pause":
                 karma.state["paused"] = not karma.state["paused"]
             elif action == "confirm":
@@ -225,3 +228,4 @@ def save_key(key):
     os.chmod(path, 0o600)
     path.write_text(f"SARVAM_API_KEY={key}\n")
     os.environ["SARVAM_API_KEY"] = key
+    sarvam.rejected = False

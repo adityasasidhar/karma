@@ -9,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 class Fake(BaseHTTPRequestHandler):
     seen = []
     line = {"text": "- Maintainer, Docling", "after": "## Open source"}
+    lines = []  # answers to give first, before falling back to line
+    refuse = False  # answer as if the key were wrong
 
     def log_message(self, *args):
         pass
@@ -16,6 +18,11 @@ class Fake(BaseHTTPRequestHandler):
     def do_POST(self):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         self.seen.append((self.path, raw.decode("utf-8", "replace")))
+        if self.refuse:
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/v2/systemone":
             body = json.loads(raw)
             added = " ".join(l[1:] for l in body["state"]["diff"].splitlines() if l.startswith("+") or l.startswith(" ")) + " " + " ".join(
@@ -31,7 +38,7 @@ class Fake(BaseHTTPRequestHandler):
             body = json.loads(raw)
             text = body["messages"][1]["content"]
             if body["response_format"]["json_schema"]["name"] == "line":
-                content = self.line
+                content = self.lines.pop(0) if self.lines else self.line
             elif "weather" in text:
                 content = {"is_task": False, "name": "", "checks": []}
             else:
@@ -48,5 +55,5 @@ class Fake(BaseHTTPRequestHandler):
 
 def start():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_port}"

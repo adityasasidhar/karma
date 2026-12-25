@@ -23,9 +23,11 @@ To use it from your phone as well, run `python3 -m karma --phone` and open the l
 2. **Karma remembers how your files look now,** so only later work counts.
 3. **You work.** A few seconds after you stop saving, Karma collects what changed, including new git commits.
 4. **Prism judges each check** and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching.
-5. **Something missing?** Sarvam 105B drafts it. Nothing is written to your file until you tap Add, and Undo puts it back.
+5. **Something missing?** Sarvam 105B drafts it, leaving gaps like [YOUR DATES] for facts it doesn't have. Nothing is written to your file until you tap Add, and Undo puts it back. Karma won't count a line until its gaps are filled.
 
 Got one wrong? Tap "That's wrong", and Karma will ask before it ticks that check again.
+
+To add a folder or switch one off, tap "Watching" at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
 
 | Sarvam model | What it does here |
 |---|---|
@@ -35,7 +37,7 @@ Got one wrong? Tap "That's wrong", and Karma will ask before it ticks that check
 
 ## What leaves your laptop
 
-- Your messages, voice notes, and what changed in the folders you picked, with a few lines around each change. A new file counts as all changes. For a draft, the file's headings go too.
+- Your messages, voice notes, and what changed in the folders you picked, with a few lines around each change. A new file counts as all changes, unless it's a renamed or copied one. For a draft, the file's headings and the lines you added go.
 - Hidden files, links and files named like secrets are never read. Keys and passwords that Karma recognises are blanked out, but no filter catches everything, so don't pick folders full of secrets.
 - Ask "what have you sent?" to read every request, word for word.
 - Tasks and file snapshots stay in `~/.local/share/karma`.
@@ -45,6 +47,7 @@ Got one wrong? Tap "That's wrong", and Karma will ask before it ticks that check
 ```bash
 python3 -m unittest        # no key needed; uses a stand-in for Sarvam
 python3 -m evals.run       # uses your key: real work against fake-outs
+python3 -m evals.drafts    # uses your key: does it draft the piece that's missing?
 ```
 
 The second one is the important one. It checks that typo fixes, placeholders, plans and files that try to talk Karma into a tick are never ticked.

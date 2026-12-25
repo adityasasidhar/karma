@@ -3,7 +3,7 @@ const thread = $("thread");
 const PETAL = "M100 97C74 50 71 26 100 4C129 26 126 50 100 97Z";
 let S = null; // what the laptop last told us
 let offline = false;
-const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, notice: "" };
+const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "" };
 
 /* ---------- building blocks ---------- */
 
@@ -194,10 +194,14 @@ function sentCard() {
       open && h("pre", {}, x.body || "The recording isn't kept."));
   })));
 }
-const placesCard = () => h("div", { class: "card pad" }, S.folders.map((f) =>
-  h("label", { class: "pick line" }, h("span", {}, f.label), h("input", { type: "checkbox", checked: f.on, onchange: () => act("toggle_folder", { path: f.path }) }))));
+function placesCard(m) {
+  if (ui.adding === m.id) return folderCard(false);
+  return h("div", { class: "card pad" }, S.folders.map((f) =>
+    h("label", { class: "pick line" }, h("span", {}, f.label), h("input", { type: "checkbox", checked: f.on, onchange: () => act("toggle_folder", { path: f.path }) }))),
+    S.local && h("div", { class: "row" }, pill("Add a folder", () => { ui.adding = m.id; ui.picked = ui.browse = null; render(); })));
+}
 
-/* ---------- first run ---------- */
+/* ---------- key and folders ---------- */
 
 async function browse(path) {
   const response = await fetch("/api/folders" + (path ? `?path=${encodeURIComponent(path)}` : ""));
@@ -209,7 +213,7 @@ function keyCard() {
   return h("form", { class: "card pad", onsubmit: async (e) => { e.preventDefault(); if (await act("key", { key: input.value })) input.value = ""; } },
     input, h("div", { class: "mut" }, "It's saved only on this laptop."), h("div", { class: "row" }, h("button", { type: "submit", class: "pill main" }, "Save key")));
 }
-function folderCard() {
+function folderCard(first = true) {
   ui.picked ??= new Map(S.folders.map((f) => [f.path, f.label]));
   if (!ui.browse) { browse(); return h("div", { class: "card pad mut" }, "Looking for your folders"); }
   const b = ui.browse, n = ui.picked.size;
@@ -222,9 +226,12 @@ function folderCard() {
       : h("div", { class: "mut" }, "No folders in here.")),
     n > 0 && h("div", { class: "mut" }, `Picked: ${[...ui.picked.values()].join(", ")}`),
     h("div", { class: "row" }, pill(n ? `Watch ${n === 1 ? "this folder" : `these ${n} folders`}` : "Pick at least one", async () => {
-      if (await act("folders", { paths: [...ui.picked.keys()] })) await act("begin");
-    }, true, { disabled: !n })));
+      if (!(await act("folders", { paths: [...ui.picked.keys()] }))) return;
+      ui.adding = ui.picked = ui.browse = null;
+      if (first) await act("begin"); else render();
+    }, true, { disabled: !n }), !first && pill("Cancel", () => { ui.adding = ui.picked = ui.browse = null; render(); })));
 }
+const keyAsk = (text) => talk(S.rejected ? "Paste another API key to keep going." : text, keyCard());
 
 /* ---------- the thread ---------- */
 
@@ -241,7 +248,7 @@ function build(m) {
     case "ask": return talk(m.text, m.answer ? h("div", { class: "mut" }, m.answer) : task && h("div", { class: "row" },
       pill("Yes, it's done", () => act("answer", { message: m.id, yes: true }), true), pill("Not yet", () => act("answer", { message: m.id, yes: false }))));
     case "sent": return talk(m.text, sentCard());
-    case "places": return talk(m.text, placesCard());
+    case "places": return talk(m.text, placesCard(m));
     case "examples": return talk(m.text, h("div", { class: "row" }, ["Update my resume", "Finish my README"].map((x) => pill(x, () => say(x)))));
     default: return talk(m.text, null, m.error);
   }
@@ -255,7 +262,7 @@ function depends(m) {
   if (["task", "finished", "ask"].includes(m.kind)) return [m, S.tasks.find((t) => t.id === m.task), S.removed, S.busy, own, edits];
   if (m.kind === "suggestion") return [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined];
   if (m.kind === "sent") return [m, S.sent.map((x) => x.id), ui.sent];
-  if (m.kind === "places") return [m, S.folders];
+  if (m.kind === "places") return [m, S.folders, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
   return m;
 }
 function setup() {
@@ -264,7 +271,7 @@ function setup() {
     ["w2", talk("Tell me what you need to do, then just do it. I'll notice when it's finished and tick it off, with proof.")],
   ];
   if (!S.local) return [...welcome, ["w3", talk("Finish setting me up on your laptop, then come back here.")]];
-  if (!S.key) return [...welcome, ["key", talk("I think with Sarvam's models. Paste your API key to start.", keyCard())]];
+  if (!S.key) return [...welcome, ["key", keyAsk("I think with Sarvam's models. Paste your API key to start.")]];
   return [...welcome, ["folders", talk("Where may I look? I see nothing outside the folders you pick.", folderCard())]];
 }
 const drawn = new Map();
@@ -274,12 +281,12 @@ function render(force = false) {
   if (!S.started) rows.push(...setup().map(([key, node]) => [key, `${key}${S.key}${ui.browse?.path}${[...(ui.picked?.keys() ?? [])]}`, () => node]));
   const last = S.messages.at(-1)?.id;
   for (const m of S.messages) rows.push([m.id, JSON.stringify(depends(m)), () => build(m)]);
-  if (S.started && !S.key && S.local) rows.push(["key", "key", () => talk("I need your Sarvam API key to keep going.", keyCard())]);
+  if (S.started && !S.key && S.local) rows.push(["key", `key${S.rejected}`, () => keyAsk("I need your Sarvam API key to keep going.")]);
   if (S.busy) rows.push(["busy", "busy", () => h("div", { class: "note" }, "Thinking")]);
   waiting().forEach((text, i) => rows.push([`q${i}`, text, () => h("div", { class: "me" }, h("span", {}, text))]));
   if (offline && waiting().length) rows.push(["qn", "qn", () => h("div", { class: "note" }, "I'll add this when your laptop is back.")]);
   if (ui.notice) rows.push(["notice", ui.notice, () => talk(ui.notice, null, true)]);
-  if (S.trouble) rows.push(["trouble", S.trouble, () => talk(`${S.trouble} I'll keep trying.`, null, true)]);
+  if (S.trouble && (S.key || !S.local)) rows.push(["trouble", S.trouble, () => talk(`${S.trouble} I'll keep trying.`, null, true)]);
 
   const keep = new Set(rows.map(([key]) => key));
   for (const [key, old] of drawn) if (!keep.has(key)) { old.node.remove(); drawn.delete(key); }
@@ -303,6 +310,7 @@ function render(force = false) {
   $("status").textContent = offline ? (S.local ? "Karma isn't running" : "Laptop asleep or offline")
     : !S.started ? "Not watching yet" : S.paused ? "Paused" : !on ? "Not watching"
     : S.local ? `Watching ${on} ${on === 1 ? "place" : "places"}` : "Laptop connected";
+  $("places").disabled = !S.started || offline;
   $("pause").hidden = !S.started;
   $("pause").textContent = S.paused ? "Start again" : "Pause";
 }
@@ -327,6 +335,7 @@ $("logo").append(flower(30, 1, "currentColor"));
 $("mic").append(icon(ICONS.mic, 20, { "stroke-width": 1.8 }));
 $("send").append(h("span", {}, icon(ICONS.send, 17, { "stroke-width": 2.4 })));
 $("pause").onclick = () => act("pause");
+$("places").onclick = () => act("places");
 
 const input = $("message");
 const canRecord = window.isSecureContext && navigator.mediaDevices && window.MediaRecorder;
