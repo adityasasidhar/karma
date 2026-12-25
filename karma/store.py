@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import files
 
-EMPTY = {"folders": [], "started": False, "paused": False, "tasks": [], "messages": [], "suggestions": {}, "notify": True, "next": 1, "apps": {},
+EMPTY = {"folders": [], "started": False, "paused": False, "tasks": [], "messages": [], "suggestions": {}, "notify": True, "next": 1, "apps": {}, "lang": "en", "lang_picked": False,
          "brief": "08:00", "briefed": "", "briefed_at": 0.0, "introduced": False, "hushed": [], "known_due": {}, "log": [], "guide": False,
          "voice": {"name": "simran", "speed": "normal", "language": "auto", "hold": False, "last": "en-IN"}}
 

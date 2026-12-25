@@ -15,7 +15,8 @@ from datetime import date, datetime, timedelta
 from datetime import time as moment
 from pathlib import Path
 
-from . import apps, files
+from . import apps, files, indic
+from .i18n import t
 
 DAY = 86400.0
 SCAN_EVERY = 60.0  # seconds between looks for loose ends, longer when a look is slow
@@ -95,6 +96,8 @@ def spoken_day(text, today):
 def deadline(text, now=None):
     """When something is due, going by how people say it, or 0. A day without an hour lasts until it's over."""
     now = datetime.fromtimestamp(time.time() if now is None else now)
+    if said := indic.in_english(text):
+        text = f"{text} . {said}"
     text, today = re.sub(r"\s+", " ", text.lower().replace("\u2019", "'").replace(",", " ")), now.date()
     day = next((d for d in (named_day(m, today) for m in (form.search(text) for form in NAMED) if m) if d), None) or spoken_day(text, today)
     hour = HOUR.search(text)
@@ -109,7 +112,10 @@ def deadline(text, now=None):
 def day(at):
     """A day as people say it."""
     days = (date.fromtimestamp(at) - date.today()).days
-    return {-1: "yesterday", 0: "today", 1: "tomorrow"}.get(days) or time.strftime("%a ", time.localtime(at)) + time.strftime("%d %b", time.localtime(at)).lstrip("0")
+    if near := {-1: "yesterday", 0: "today", 1: "tomorrow"}.get(days):
+        return t(near)
+    when = time.localtime(at)
+    return f"{t(time.strftime('%a', when))} {when.tm_mday} {t(time.strftime('%b', when))}"
 
 
 def due_label(at):
@@ -171,7 +177,7 @@ def promises(events):
                 continue
             text = plain(re.sub(r"\byou\b", who or "them", re.sub(r"\byour\b", f"{who}'s" if who else "their", said)))
             if text:
-                found.append({"key": f"{e['id']}:{said}", "text": text, "where": f"You told {who or 'them'} {day(e['at'])}", "path": "@gmail", "due": deadline(said, e["at"]), "at": e["at"]})
+                found.append({"key": f"{e['id']}:{said}", "text": text, "where": t("You told {who} {day}", who=who or t("them"), day=day(e["at"])), "path": "@gmail", "due": deadline(said, e["at"]), "at": e["at"]})
     return found
 
 
@@ -183,15 +189,15 @@ def worked_on(found, now):
     return [(path, info) for _, path, info in sorted(notes, reverse=True)[:MOST_FILES]]
 
 
-def counted(number, noun, verb=""):
-    """One thing needs, 2 things need."""
-    return f"{'One' if number == 1 else number} {noun}{'' if number == 1 else 's'}" + (f" {verb}{'s' if number == 1 else ''}" if verb else "")
+def counted(number, one, many):
+    """The sentence for one thing, or for several."""
+    return t(one if number == 1 else many, n=number)
 
 
 def named(names, most=2):
     """"Update my resume" and "Submit lab 3", and 2 more."""
-    shown = " and ".join(f'"{n}"' for n in names[:most])
-    return shown + (f", and {len(names) - most} more" if len(names) > most else "")
+    shown = f" {t('and')} ".join(f'"{n}"' for n in names[:most])
+    return shown + (t(", and {n} more", n=len(names) - most) if len(names) > most else "")
 
 
 class Ahead:
@@ -271,8 +277,10 @@ class Ahead:
 
         task = min(tasks, key=rank)
         due, done, days = task.get("due") or 0, met(task), int((now - task["created"]) // DAY)
-        why = (("It was" if due < now else "It's") + f" due {due_label(due)}." if due else f"You're {done} of {len(task['checks'])} there, so it's close." if done
-               else f"You added it {days} days ago and haven't started." if days >= 2 else "It's been waiting the longest." if len(tasks) > 1 else "It's the only thing open.")
+        why = (t("It was due {when}." if due < now else "It's due {when}.", when=due_label(due)) if due
+               else t("You're {done} of {all} there, so it's close.", done=done, all=len(task["checks"])) if done
+               else t("You added it {days} days ago and haven't started.", days=days) if days >= 2
+               else t("It's been waiting the longest.") if len(tasks) > 1 else t("It's the only thing open."))
         check = next(c["id"] for c in task["checks"] if not c["met"])
         drafted = any(s["check"] == check and s["status"] == "open" for s in karma.state["suggestions"].values())
         return {"task": task["id"], "why": why, "check": check, "draft": bool(done) and not drafted and not task["target"].startswith("@")}
@@ -295,26 +303,31 @@ class Ahead:
             open_tasks, needs, loose = karma.unfinished(), self.needs(), self.loose()
             waits = [d for d in karma.apps.due() if not any(c.get("item") == d["item"] for t in state["tasks"] for c in t["checks"])]
             finished = [e for e in state["log"] if e["kind"] == "finished" and e["at"] >= since]
-            when = "today" if all(e["at"] >= midnight for e in finished) else "since the last brief" if state["briefed_at"] else "lately"
-            said = [f"You finished {named(list(dict.fromkeys(e['text'] for e in finished)))} {when}."] if finished else []
-            pressing = sorted((t for t in open_tasks if t.get("due") and t["due"] <= end_of(date.today() + timedelta(1))), key=lambda t: t["due"])
-            for t in pressing[:2]:
-                said.append(f'"{t["name"]}" {"was" if t["due"] < now else "is"} due {due_label(t["due"])}.')
-            for t in pressing:
-                t["reminded"] = max(t.get("reminded", 0), self.stage(t, now))
+            said = []
+            if finished:
+                done = named(list(dict.fromkeys(e["text"] for e in finished)))
+                sentence = ("You finished {tasks} today." if all(e["at"] >= midnight for e in finished)
+                            else "You finished {tasks} since the last brief." if state["briefed_at"] else "You finished {tasks} lately.")
+                said.append(t(sentence, tasks=done))
+            pressing = sorted((task for task in open_tasks if task.get("due") and task["due"] <= end_of(date.today() + timedelta(1))), key=lambda task: task["due"])
+            for task in pressing[:2]:
+                sentence = '"{name}" was due {when}.' if task["due"] < now else '"{name}" is due {when}.'
+                said.append(t(sentence, name=task["name"], when=due_label(task["due"])))
+            for task in pressing:
+                task["reminded"] = max(task.get("reminded", 0), self.stage(task, now))
             if needs:
-                said.append(f"{counted(len(needs), 'thing', 'need')} your answer.")
+                said.append(counted(len(needs), "One thing needs your answer.", "{n} things need your answer."))
             if waits:
-                said.append(f"{counted(len(waits), 'thing', 'wait')} for you in your apps.")
+                said.append(counted(len(waits), "One thing waits for you in your apps.", "{n} things wait for you in your apps."))
             if loose:
-                said.append(f"I came across {counted(len(loose), 'loose end').lower()} that {'is' if len(loose) == 1 else 'are'}n't on your list.")
+                said.append(counted(len(loose), "I came across one loose end that isn't on your list.", "I came across {n} loose ends that aren't on your list."))
             if open_tasks and not pressing and not needs:
-                said.append(f"I'm watching {counted(len(open_tasks), 'task').lower()}.")
+                said.append(counted(len(open_tasks), "I'm watching one task.", "I'm watching {n} tasks."))
             if not said and not asked:
                 return
             state["briefed_at"] = now
-            hello = "Good morning" if 4 <= hour < 12 else "Good afternoon" if 12 <= hour < 17 else "Good evening"
-            words = " ".join(said) or "Nothing is waiting for you. Tell me what you want to get done."
+            hello = t("Good morning" if 4 <= hour < 12 else "Good afternoon" if 12 <= hour < 17 else "Good evening")
+            words = " ".join(said) or t("Nothing is waiting for you. Tell me what you want to get done.")
             state["messages"] = [m for m in state["messages"] if m.get("kind") != "brief"]
             karma.say(f"{hello}. {words}", kind="brief")
         if not asked:
@@ -338,18 +351,20 @@ class Ahead:
         """Say when something on the list is due soon, twice at most."""
         karma = self.karma
         with karma.lock:
-            close = [t for t in karma.unfinished() if t.get("due", 0) > now and self.stage(t, now) > t.get("reminded", 0)]
-            for t in close:
-                t["reminded"] = self.stage(t, now)
+            close = [task for task in karma.unfinished() if task.get("due", 0) > now and self.stage(task, now) > task.get("reminded", 0)]
+            for task in close:
+                task["reminded"] = self.stage(task, now)
             if not close:
                 return
-            soonest = min(close, key=lambda t: t["due"])
+            soonest = min(close, key=lambda task: task["due"])
             if len(close) == 1:
                 left = [c["text"] for c in soonest["checks"] if not c["met"]]
-                title, text = f'"{soonest["name"]}" is due {due_label(soonest["due"])}', f"Still open: {', '.join(left)}."
+                title = t('"{name}" is due {when}', name=soonest["name"], when=due_label(soonest["due"]))
+                text = t("Still open: {checks}.", checks=", ".join(left))
                 karma.say(f"{title}. {text}", kind="task", task=soonest["id"], open=True)
             else:
-                title, text = f"{len(close)} things are due soon", f"{named([t['name'] for t in close])}. The first is due {due_label(soonest['due'])}."
+                title = t("{n} things are due soon", n=len(close))
+                text = t("{names}. The first is due {when}.", names=named([task["name"] for task in close]), when=due_label(soonest["due"]))
                 karma.say(f"{title}: {text}", kind="list")
         karma.touch()
         karma.tell(title, text)
@@ -371,9 +386,10 @@ class Ahead:
             new = [d for d in new if not any(c.get("item") == d["item"] for t in state["tasks"] for c in t["checks"])]
             if not new:
                 return
-            title, text = f"New on {' and '.join(dict.fromkeys(karma.apps.all[d['app']].name for d in new))}", named([d["name"] for d in new])
+            where = f" {t('and')} ".join(dict.fromkeys(karma.apps.all[d["app"]].name for d in new))
+            title, text = t("New on {apps}", apps=where), named([d["name"] for d in new])
             state["messages"] = [m for m in state["messages"] if m.get("kind") != "due"]
-            karma.say(f"{title}: {text}. Tap Add and I'll tick it off once it's done.", kind="due")
+            karma.say(f"{title}: {text}. " + t("Tap Add and I'll tick it off once it's done."), kind="due")
         karma.touch()
         karma.tell(title, text + ".")
 
@@ -384,7 +400,7 @@ class Ahead:
             if karma.state["introduced"] or not self.loose():
                 return
             karma.state["introduced"] = True
-            karma.say("I had a look around. These are still open in your notes. Want me to watch any of them?", kind="noticed")
+            karma.say(t("I had a look around. These are still open in your notes. Want me to watch any of them?"), kind="noticed")
         karma.touch()
 
     def step(self):
@@ -405,5 +421,5 @@ class Ahead:
             self.arrivals()
 
     def morning(self):
-        with self.karma.at_work("Getting your day together"):
+        with self.karma.at_work(t("Getting your day together")):
             self.brief()

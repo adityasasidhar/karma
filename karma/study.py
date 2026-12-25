@@ -8,6 +8,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
 from .apps import LOCAL, App, Refused, Trouble, fetch, fetch_json, flat, happened, seconds, site_of, waits
+from .i18n import t
 
 CODEFORCES = "https://codeforces.com/api"
 LEETCODE = "https://leetcode.com/graphql"
@@ -155,7 +156,7 @@ class Calendar(App):
         address = re.sub(r"^webcals?://", "https://", str(given.get("address", "")).strip())
         url = urlsplit(address)
         if url.scheme != "https" and url.hostname not in LOCAL:
-            raise Trouble("Paste the whole address. It starts with https:// or webcal://.")
+            raise Trouble(t("Paste the whole address. It starts with https:// or webcal://."))
         key = {"address": address}
         text = self.read(key)
         name = next((line.split(":", 1)[1] for line in unfold(text) if line.startswith("X-WR-CALNAME:")), url.hostname)
@@ -166,10 +167,10 @@ class Calendar(App):
             text = fetch(self.name, key["address"], headers={"Accept": "text/calendar"}).decode("utf-8", "replace")
         except Trouble as error:
             if error.code in (403, 404):
-                raise Refused("That calendar address doesn't work any more.") from error
+                raise Refused(t("That calendar address doesn't work any more.")) from error
             raise
         if "BEGIN:VCALENDAR" not in text:
-            raise Trouble("That address doesn't lead to a calendar. Copy the one that ends in .ics.")
+            raise Trouble(t("That address doesn't lead to a calendar. Copy the one that ends in .ics."))
         return text
 
     def look(self, key, since, known, wanted):
@@ -193,16 +194,16 @@ class Codeforces(App):
             reply = fetch_json(self.name, f"{CODEFORCES}/{method}?{urlencode(given)}")
         except Trouble as error:
             if error.code == 400:
-                raise Trouble("Codeforces doesn't know that handle.") from error
+                raise Trouble(t("Codeforces doesn't know that handle.")) from error
             raise
         if reply.get("status") != "OK":
-            raise Trouble(f"Codeforces said: {flat(reply.get('comment'))}")
+            raise Trouble(t("Codeforces said: {words}", words=flat(reply.get("comment"))))
         return reply["result"]
 
     def connect(self, given):
         handle = str(given.get("handle", "")).strip()
         if not re.fullmatch(r"[\w.-]{2,30}", handle):
-            raise Trouble("Type your Codeforces handle.")
+            raise Trouble(t("Type your Codeforces handle."))
         handle = self.ask("user.info", handles=handle)[0]["handle"]
         return handle, {"handle": handle}
 
@@ -233,19 +234,19 @@ class LeetCode(App):
         body = json.dumps({"query": query, "variables": variables}).encode()
         reply = fetch_json(self.name, LEETCODE, body, {"Content-Type": "application/json", "Referer": "https://leetcode.com/"})
         if not reply.get("data"):
-            raise Trouble("LeetCode couldn't answer that.")
+            raise Trouble(t("LeetCode couldn't answer that."))
         return reply["data"]
 
     def connect(self, given):
         user = str(given.get("user", "")).strip()
         if not re.fullmatch(r"[\w.-]{2,40}", user):
-            raise Trouble("Type your LeetCode username.")
+            raise Trouble(t("Type your LeetCode username."))
         try:
             found = self.ask("query($user: String!) { matchedUser(username: $user) { username } }", user=user)["matchedUser"]
         except Trouble as error:
-            raise Trouble("LeetCode doesn't know that username, or isn't answering.") from error
+            raise Trouble(t("LeetCode doesn't know that username, or isn't answering.")) from error
         if not found:
-            raise Trouble("LeetCode doesn't know that username.")
+            raise Trouble(t("LeetCode doesn't know that username."))
         return found["username"], {"user": found["username"]}
 
     def look(self, key, since, known, wanted):
@@ -278,7 +279,7 @@ class Canvas(App):
         site = site_of(str(given.get("site", "")), self.name, "canvas.yourcollege.edu", "token")
         token = str(given.get("token", "")).strip()
         if not re.fullmatch(r"[\w~-]{20,200}", token):
-            raise Trouble("That doesn't look like a Canvas access token.")
+            raise Trouble(t("That doesn't look like a Canvas access token."))
         key = {"site": site, "token": token}
         return flat(self.call(key, "users/self")["name"], 60), key
 

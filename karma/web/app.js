@@ -6,6 +6,13 @@ export const after = []; // run after each redraw
 let offline = false;
 const ui = { first: "", open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, find: {}, given: {}, signing: false, allDone: false, due: {} };
 
+/* ---------- words ---------- */
+
+// The English sentence is the key, as it is on the laptop. What a language's table lacks stays English.
+let table = {}, lang = "en";
+export const t = (english, values = {}) => (table[english] ?? english).replace(/\{(\w+)\}/g, (gap, name) => values[name] ?? gap);
+const locale = () => lang === "en" ? [] : `${lang}-IN`; // for dates and times
+
 /* ---------- building blocks ---------- */
 
 export function h(tag, props = {}, ...children) {
@@ -73,9 +80,9 @@ const out = (text, href) => h("a", { class: "link", href, target: "_blank", rel:
 const cross = (label, onclick) => h("button", { type: "button", class: "icon", "aria-label": label, onclick }, icon(ICONS.cross, 14, { "stroke-width": 2.6 }));
 /** A switch for something that's on or off. */
 export const flip = (label, on, onchange) => h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": label, checked: on, onchange });
-const time = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const time = (at) => new Date(at * 1000).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 const mark = (met) =>
-  h("svg", { width: 24, height: 24, viewBox: "0 0 24 24", role: "img", "aria-label": met ? "Done" : "Not done yet" },
+  h("svg", { width: 24, height: 24, viewBox: "0 0 24 24", role: "img", "aria-label": met ? t("Done") : t("Not done yet") },
     h("circle", { cx: 12, cy: 12, r: 10.8, fill: met ? "var(--done)" : "none", stroke: met ? "var(--done)" : "var(--line)", "stroke-width": 2 }),
     met && h("path", { d: "M7.4 12.4l3.2 3.2L16.8 9", fill: "none", stroke: "#fff", "stroke-width": 2.3, "stroke-linecap": "round", "stroke-linejoin": "round" }));
 
@@ -226,7 +233,7 @@ async function act(action, data = {}) {
     return false;
   }
   const body = await response.json().catch(() => ({}));
-  ui.notice = response.ok ? "" : body.error || "That didn't work.";
+  ui.notice = response.ok ? "" : body.error || t("That didn't work.");
   if (!response.ok) render(true);
   return response.ok;
 }
@@ -242,13 +249,15 @@ async function listen() {
     try {
       const response = await fetch(`/api/state?since=${S ? S.version : 0}`);
       if (response.status === 401) {
-        thread.replaceChildren(h("div", { class: "karma" }, h("p", {}, "This device isn't paired yet. Start Karma on your laptop and open the link it prints.")));
-        $("status").textContent = "Not paired";
+        thread.replaceChildren(h("div", { class: "karma" }, h("p", {}, t("This device isn't paired yet. Start Karma on your laptop and open the link it prints."))));
+        $("status").textContent = t("Not paired");
         $("composer").hidden = true;
         return;
       }
       if (!response.ok) throw new Error();
-      S = await response.json();
+      const next = await response.json();
+      if (next.lang !== lang) await translate(next.lang);
+      S = next;
       const back = offline;
       offline = false;
       if (back || waiting().length) {
@@ -265,6 +274,20 @@ async function listen() {
   }
 }
 
+/** Load a language's words, then draw everything again in them. */
+async function translate(code) {
+  try { table = code === "en" ? {} : await (await fetch(`/lang/${code}.json`)).json(); } catch { table = {}; }
+  lang = document.documentElement.lang = code;
+  for (const [selector, label] of [["#message", "Message Karma"], ["#mic", "Dictate a message"], ["#talk", "Talk with Karma live"], ["#send", "Send"], ["#more", "More"], ["#side", "Where Karma looks"], ["#board", "Your tasks"], ["#setup", "Setting up Karma"], ["#live", "Live mode"]]) document.querySelector(selector).setAttribute("aria-label", t(label));
+  $("message").placeholder = t("Message Karma");
+  $("places-hint").textContent = t("Shows the folders Karma may look in");
+  for (const { node } of drawn.values()) node.remove(); // what was drawn is in the old language
+  drawn.clear();
+  for (const id of Object.keys(panes)) delete panes[id];
+  stepDrawn = -1;
+  if (panel.open) openPanel(ui.page);
+}
+
 /* ---------- cards ---------- */
 
 /** Text you change where it stands. It grows with its words, and stays one paragraph. */
@@ -279,32 +302,32 @@ function words(label, value, limit, oninput, extra = {}) {
 /** The checks of a task as rows to change, take out or add to. */
 const checkRows = (texts, change, remove, add) => h("div", { class: "checks" },
   texts.map((text, i) => h("div", { class: "line" }, mark(false),
-    words(`Check ${i + 1}`, text, 120, (now) => change(i, now), { placeholder: "What would prove it?" }),
-    texts.length > 1 && cross(`Remove check ${i + 1}`, () => remove(i)))),
-  h("button", { type: "button", class: "line add", onclick: add }, icon(ICONS.plus, 24, { "stroke-width": 1.8 }), "Add a check"));
+    words(t("Check {n}", { n: i + 1 }), text, 120, (now) => change(i, now), { placeholder: t("What would prove it?") }),
+    texts.length > 1 && cross(t("Remove check {n}", { n: i + 1 }), () => remove(i)))),
+  h("button", { type: "button", class: "line add", onclick: add }, icon(ICONS.plus, 24, { "stroke-width": 1.8 }), t("Add a check")));
 
 /** A time as the day it's on here, the way a date field wants it. */
 const dayOf = (at) => { const d = new Date(at * 1000); return at ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : ""; };
 /** The day something is due, to set or clear. */
 function dueField(value, change) {
-  const field = h("input", { type: "date", "aria-label": "Due", value, oninput: () => { change(field.value); clear.hidden = !field.value; field.classList.toggle("blank", !field.value); }, onclick: () => { try { field.showPicker(); } catch { /* typing works too */ } } });
-  const clear = cross("Remove the due date", (e) => { e.preventDefault(); field.value = ""; change(""); clear.hidden = true; field.classList.add("blank"); });
+  const field = h("input", { type: "date", "aria-label": t("Due"), value, oninput: () => { change(field.value); clear.hidden = !field.value; field.classList.toggle("blank", !field.value); }, onclick: () => { try { field.showPicker(); } catch { /* typing works too */ } } });
+  const clear = cross(t("Remove the due date"), (e) => { e.preventDefault(); field.value = ""; change(""); clear.hidden = true; field.classList.add("blank"); });
   clear.hidden = !value;
   field.classList.toggle("blank", !value);
-  return h("label", { class: "where" }, icon(ICONS.day, 24, { "stroke-width": 1.6 }), h("span", {}, "Due"), field, clear);
+  return h("label", { class: "where" }, icon(ICONS.day, 24, { "stroke-width": 1.6 }), h("span", {}, t("Due")), field, clear);
 }
 
 const checkLine = (task, check) => h("div", { class: "check" }, mark(check.met),
   h("div", {}, h("b", {}, check.text), h("div", { class: "mut" }, check.proof)),
-  glass(check.met ? "That's wrong" : "Mark done", () => act("flip", { task: task.id, check: check.id })));
-const looking = (task) => h("div", { class: "mut" }, `Looking in: ${task.where}`);
+  glass(check.met ? t("That's wrong") : t("Mark done"), () => act("flip", { task: task.id, check: check.id })));
+const looking = (task) => h("div", { class: "mut" }, t("Looking in: {where}", { where: task.where }));
 const startEdit = (task, key) => { ui.due[key] = dayOf(task.due); ui.editing[key] = task.checks.map((c) => ({ id: c.id, text: c.text })); render(); };
 const editor = (task, key, edits) => [
   checkRows(edits.map((c) => c.text), (i, now) => { edits[i].text = now; }, (i) => { edits.splice(i, 1); render(); }, () => { edits.push({ text: "" }); render(); }),
   dueField(ui.due[key], (now) => { ui.due[key] = now; }),
   h("div", { class: "row" },
-    pill("Save", async () => { if (await act("edit", { task: task.id, checks: edits, ...(ui.due[key] !== dayOf(task.due) && { due: ui.due[key] }) })) { delete ui.editing[key]; render(); } }, true),
-    pill("Cancel", () => { delete ui.editing[key]; render(); }))];
+    pill(t("Save"), async () => { if (await act("edit", { task: task.id, checks: edits, ...(ui.due[key] !== dayOf(task.due) && { due: ui.due[key] }) })) { delete ui.editing[key]; render(); } }, true),
+    pill(t("Cancel"), () => { delete ui.editing[key]; render(); }))];
 
 function taskRow(task, key, startOpen) {
   const open = ui.open[key] ?? !!startOpen;
@@ -330,70 +353,70 @@ function taskRow(task, key, startOpen) {
     const next = task.checks.find((c) => !c.met);
     body.append(looking(task),
       h("div", { class: "row" },
-        next && task.drafts && pill("Draft it for me", () => act("draft", { task: task.id, check: next.id }), true, { disabled: S.busy }),
+        next && task.drafts && pill(t("Draft it for me"), () => act("draft", { task: task.id, check: next.id }), true, { disabled: S.busy }),
         next && shows(task, pill),
-        pill("Edit checks", () => startEdit(task, key)),
-        pill("Delete task", () => act("delete", { task: task.id }))));
+        pill(t("Edit checks"), () => startEdit(task, key)),
+        pill(t("Delete task"), () => act("delete", { task: task.id }))));
   }
   row.append(body);
   return row;
 }
 /** A way to get to the work itself: the file, or the page on GitHub. */
-const shows = (task, make, main = false) => task.link ? h("a", { class: `${make === glass ? "pill glass" : "pill"}${main ? " main" : ""}`, href: task.link, target: "_blank", rel: "noreferrer" }, "Open on GitHub")
-  : task.file && S.local && (make === glass ? glass(`Open ${task.file}`, () => act("open", { task: task.id })) : pill(`Open ${task.file}`, () => act("open", { task: task.id }), main));
+const shows = (task, make, main = false) => task.link ? h("a", { class: `${make === glass ? "pill glass" : "pill"}${main ? " main" : ""}`, href: task.link, target: "_blank", rel: "noreferrer" }, t("Open on GitHub"))
+  : task.file && S.local && (make === glass ? glass(t("Open {name}", { name: task.file }), () => act("open", { task: task.id })) : pill(t("Open {name}", { name: task.file }), () => act("open", { task: task.id }), main));
 function removedRow() {
   return S.removed && h("div", { class: "task pad", "data-row": "removed" },
-    h("div", { class: "undo" }, h("span", { class: "mut" }, `Deleted "${S.removed}"`), glass("Undo", () => act("restore"))));
+    h("div", { class: "undo" }, h("span", { class: "mut" }, t('Deleted "{name}"', { name: S.removed })), glass(t("Undo"), () => act("restore"))));
 }
 function draftCard(m) {
   const local = (ui.lines[m.id] ??= { name: m.name, checks: [...m.checks], target: m.options[0].path, due: dayOf(m.due) });
   const ready = local.checks.some((c) => c.trim());
-  const go = pill("Looks right", () => { const { due, ...rest } = local; act("confirm", { message: m.id, ...rest, ...(due !== dayOf(m.due) && { due }) }); }, true, { disabled: !ready });
-  const hint = h("div", { class: "mut", hidden: ready }, "Add at least one check, so I know what to look for.");
+  const go = pill(t("Looks right"), () => { const { due, ...rest } = local; act("confirm", { message: m.id, ...rest, ...(due !== dayOf(m.due) && { due }) }); }, true, { disabled: !ready });
+  const hint = h("div", { class: "mut", hidden: ready }, t("Add at least one check, so I know what to look for."));
   const watch = () => { const ok = local.checks.some((c) => c.trim()); go.disabled = !ok; hint.hidden = ok; };
-  const where = h("select", { "aria-label": "Where to look", onchange: (e) => { local.target = e.target.value; } }, m.options.map((o) => h("option", { value: o.path }, o.label)));
+  const where = h("select", { "aria-label": t("Where to look"), onchange: (e) => { local.target = e.target.value; } }, m.options.map((o) => h("option", { value: o.path }, o.label)));
   where.value = local.target;
   return h("div", { class: "card plan" },
-    h("div", { class: "head" }, flower(54, 0), h("div", {}, words("Task", local.name, 80, (now) => { local.name = now; }), h("div", { class: "mut" }, "Tap any of this to change it"))),
+    h("div", { class: "head" }, flower(54, 0), h("div", {}, words(t("Task"), local.name, 80, (now) => { local.name = now; }), h("div", { class: "mut" }, t("Tap any of this to change it")))),
     checkRows(local.checks, (i, now) => { local.checks[i] = now; watch(); }, (i) => { local.checks.splice(i, 1); render(true); }, () => { local.checks.push(""); render(true); }),
     hint,
-    h("label", { class: "where" }, icon(ICONS.folder, 24, { "stroke-width": 1.6 }), h("span", {}, "Look in"), where, icon(ICONS.down, 16)),
+    h("label", { class: "where" }, icon(ICONS.folder, 24, { "stroke-width": 1.6 }), h("span", {}, t("Look in")), where, icon(ICONS.down, 16)),
     dueField(local.due, (now) => { local.due = now; }),
-    h("div", { class: "row" }, go, pill("Not a task", () => act("drop", { message: m.id }))));
+    h("div", { class: "row" }, go, pill(t("Not a task"), () => act("drop", { message: m.id }))));
 }
 function suggestionCard(m, box = "card pad") {
   const item = S.suggestions[m.suggestion];
   if (!item) return null;
   const id = m.suggestion, editing = ui.editing["s" + id];
   const redraw = () => render(true);
-  if (item.status === "settled") return h("div", { class: "card pad mut" }, "You no longer need this one.");
+  if (item.status === "settled") return h("div", { class: "card pad mut" }, t("You no longer need this one."));
   if (item.status !== "open") {
     return h("div", { class: "card pad" }, h("div", { class: "draftline" }, item.text),
-      h("div", { class: "undo" }, h("span", { class: "mut" }, item.status === "added" ? `Added to ${item.name}` : "You said it's already done"), glass("Undo", () => act("undo", { suggestion: id }))));
+      h("div", { class: "undo" }, h("span", { class: "mut" }, item.status === "added" ? t("Added to {name}", { name: item.name }) : t("You said it's already done")), glass(t("Undo"), () => act("undo", { suggestion: id }))));
   }
   const text = editing ?? item.text;
   return h("div", { class: box },
     box !== "card pad" && h("b", {}, m.text),
     editing === undefined ? h("div", { class: "draftline" }, text)
-      : h("textarea", { class: "field", rows: 4, "aria-label": "Text to add", value: text, oninput: (e) => { ui.editing["s" + id] = e.target.value; } }),
-    item.after && h("div", { class: "mut" }, `Goes under "${item.after.replace(/^#+\s*/, "")}"`),
+      : h("textarea", { class: "field", rows: 4, "aria-label": t("Text to add"), value: text, oninput: (e) => { ui.editing["s" + id] = e.target.value; } }),
+    item.after && h("div", { class: "mut" }, t('Goes under "{heading}"', { heading: item.after.replace(/^#+\s*/, "") })),
     h("div", { class: "row" },
-      pill(`Add to ${item.name.split("/").pop()}`, async () => { if (await act("apply", { suggestion: id, text: ui.editing["s" + id] ?? item.text })) delete ui.editing["s" + id]; }, true),
-      editing === undefined ? pill("Edit", () => { ui.editing["s" + id] = item.text; redraw(); }) : pill("Cancel", () => { delete ui.editing["s" + id]; redraw(); }),
-      pill("Already done", () => act("told", { suggestion: id }))));
+      pill(t("Add to {name}", { name: item.name.split("/").pop() }), async () => { if (await act("apply", { suggestion: id, text: ui.editing["s" + id] ?? item.text })) delete ui.editing["s" + id]; }, true),
+      editing === undefined ? pill(t("Edit"), () => { ui.editing["s" + id] = item.text; redraw(); }) : pill(t("Cancel"), () => { delete ui.editing["s" + id]; redraw(); }),
+      pill(t("Already done"), () => act("told", { suggestion: id }))));
 }
 function sentCard() {
-  if (!S.sent.length) return h("div", { class: "card pad mut" }, "Nothing has been sent yet.");
+  if (!S.sent.length) return h("div", { class: "card pad mut" }, t("Nothing has been sent yet."));
   return h("div", { class: "card" }, h("div", { class: "pad" }, S.sent.map((x) => {
     const open = ui.sent[x.id];
     return h("div", { class: "line", "data-row": `sent${x.id}` },
       h("button", { type: "button", class: "sent", "aria-expanded": String(!!open), onclick: () => { ui.sent[x.id] = !open; render(); } },
         h("span", {}, h("b", {}, x.what), h("span", { class: "mut" }, `${x.why}, ${x.model}`)), h("time", { class: "mut" }, time(x.at))),
-      open && h("pre", { class: "fold" }, x.body || "The recording isn't kept."));
+      open && h("pre", { class: "fold" }, x.body || t("The recording isn't kept.")));
   })));
 }
-const folderRow = (f) => h("label", { class: "pick line" }, h("span", {}, f.label, f.full && h("span", { class: "mut" }, "Too many files to follow the deepest ones")),
-  flip(`Look in ${f.label}`, f.on, () => act("toggle_folder", { path: f.path })));
+const folderRow = (f) => h("label", { class: "pick line" }, h("span", {}, f.label, f.full && h("span", { class: "mut" }, t("Too many files to follow the deepest ones"))),
+  flip(t("Look in {name}", { name: f.label }), f.on, () => act("toggle_folder", { path: f.path })));
 const pickFolders = (id) => { ui.adding = id; ui.picked = ui.browse = null; render(); };
 /** The folders Karma may look in, or its plugins. Shown in the thread when asked for, and in the settings. */
 function placesCard(m) {
@@ -402,33 +425,33 @@ function placesCard(m) {
     return app ? connectCard(m, app) : appList(m);
   }
   if (ui.adding === m.id) return folderCard();
-  return h("div", { class: "card pad" }, S.folders.map(folderRow), S.local && h("div", { class: "row" }, pill("Add a folder", () => pickFolders(m.id))));
+  return h("div", { class: "card pad" }, S.folders.map(folderRow), S.local && h("div", { class: "row" }, pill(t("Add a folder"), () => pickFolders(m.id))));
 }
 const placesFrom = (m) => m.app !== undefined ? [S.apps, connecting(m)?.id, ui.signing] : [S.folders, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
 async function quit() { if ((await act("quit")) || offline) window.close(); }
 
 const dueRow = (d) => h("div", { class: "line app", "data-row": `due${d.item}` },
-  h("span", {}, h("b", {}, d.name), h("span", { class: "mut" }, [d.where, d.when && `${d.late ? "was due" : "due"} ${d.when}`].filter(Boolean).join(", "))),
-  d.added ? h("span", { class: "mut" }, "On your list") : glass("Add", () => act("track", { item: d.item })));
+  h("span", {}, h("b", {}, d.name), h("span", { class: "mut" }, [d.where, d.when && t(d.late ? "was due {when}" : "due {when}", { when: d.when })].filter(Boolean).join(", "))),
+  d.added ? h("span", { class: "mut" }, t("On your list")) : glass(t("Add"), () => act("track", { item: d.item })));
 function dueCard() {
-  if (!S.due.length) return h("div", { class: "card pad mut" }, "Nothing is waiting any more.");
+  if (!S.due.length) return h("div", { class: "card pad mut" }, t("Nothing is waiting any more."));
   return h("div", { class: "card pad" }, S.due.map(dueRow));
 }
 
 /** A loose end from the user's own notes or email. */
 const looseRow = (n) => h("div", { class: "line app", "data-row": `loose${n.id}` },
-  h("span", {}, h("b", {}, n.text), h("span", { class: "mut" }, [n.where, n.when && `${n.late ? "was due" : "due"} ${n.when}`].filter(Boolean).join(", "))),
-  glass("Add", () => act("take", { noticed: n.id }), { "aria-label": `Add ${n.text}`, disabled: S.busy }), cross(`Don't show "${n.text}" again`, () => act("hush", { noticed: n.id })));
-const looseCard = () => h("div", { class: "card pad" }, S.noticed.length ? S.noticed.map(looseRow) : h("div", { class: "mut" }, "Nothing is left open here."));
+  h("span", {}, h("b", {}, n.text), h("span", { class: "mut" }, [n.where, n.when && t(n.late ? "was due {when}" : "due {when}", { when: n.when })].filter(Boolean).join(", "))),
+  glass(t("Add"), () => act("take", { noticed: n.id }), { "aria-label": t("Add {name}", { name: n.text }), disabled: S.busy }), cross(t('Don\'t show "{name}" again', { name: n.text }), () => act("hush", { noticed: n.id })));
+const looseCard = () => h("div", { class: "card pad" }, S.noticed.length ? S.noticed.map(looseRow) : h("div", { class: "mut" }, t("Nothing is left open here.")));
 
-const DID = { tick: (x) => `Ticked "${x}"`, finished: (x) => `Finished "${x}"`, ask: (x) => `Asked about "${x}"`, draft: (x) => `Wrote a draft for "${x}"`, added: (x) => `Added a draft to ${x}`, watch: (x) => `Started watching for "${x}"` };
-const did = (e) => (DID[e.kind] ?? String)(e.text);
+const DID = { tick: 'Ticked "{x}"', finished: 'Finished "{x}"', ask: 'Asked about "{x}"', draft: 'Wrote a draft for "{x}"', added: "Added a draft to {x}", watch: 'Started watching for "{x}"' };
+const did = (e) => DID[e.kind] ? t(DID[e.kind], { x: e.text }) : e.text;
 function dayName(at) {
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 86400000);
-  return ["Today", "Yesterday"][days] ?? new Date(at * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+  return days === 0 ? t("Today") : days === 1 ? t("Yesterday") : new Date(at * 1000).toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
 }
 function logCard() {
-  const days = Map.groupBy ? Map.groupBy([...S.log].reverse(), (e) => dayName(e.at)) : new Map([["Lately", [...S.log].reverse()]]);
+  const days = Map.groupBy ? Map.groupBy([...S.log].reverse(), (e) => dayName(e.at)) : new Map([[t("Lately"), [...S.log].reverse()]]);
   return h("div", { class: "card pad" }, h("div", { class: "scroll" }, [...days].map(([name, all]) => h("div", { class: "days" }, h("b", {}, name),
     all.map((e) => h("div", { class: "did" }, h("span", {}, did(e)), h("time", { class: "mut" }, time(e.at))))))));
 }
@@ -436,14 +459,14 @@ function logCard() {
 function firstRow(task) {
   const { check, draft } = S.first, opens = shows(task, pill, true);
   return h("div", { class: "row" }, opens,
-    draft && pill("Draft what's missing", () => act("draft", { task: task.id, check }), !opens, { disabled: S.busy }),
-    pill("Not today", () => act("later", { task: task.id })));
+    draft && pill(t("Draft what's missing"), () => act("draft", { task: task.id, check }), !opens, { disabled: S.busy }),
+    pill(t("Not today"), () => act("later", { task: task.id })));
 }
 const looseShown = () => S.messages.some((m) => m.kind === "noticed");
 function briefCard() {
   const task = S.first && S.tasks.find((t) => t.id === S.first.task), wide = roomy.matches, waits = S.due.filter((d) => !d.added);
   return h("div", { class: "stack" },
-    task && h("div", { class: "card alert" }, flower(44, task.met / task.checks.length), h("div", {}, h("h2", {}, `Start with "${task.name}"`), h("div", { class: "mut" }, S.first.why), firstRow(task))),
+    task && h("div", { class: "card alert" }, flower(44, task.met / task.checks.length), h("div", {}, h("h2", {}, t('Start with "{name}"', { name: task.name })), h("div", { class: "mut" }, S.first.why), firstRow(task))),
     !wide && waits.length > 0 && h("div", { class: "card pad" }, waits.slice(0, 3).map(dueRow)),
     !wide && S.noticed.length > 0 && !looseShown() && looseCard());
 }
@@ -473,23 +496,24 @@ const logo = (app) => h("div", { class: "logo" }, h("svg", { width: 20, height: 
 
 const SEES = { gmail: "Email you send", github: "Pull requests, issues, reviews and pushes", moodle: "Assignments and quizzes" };
 const TOKEN = "https://github.com/settings/personal-access-tokens/new?name=Karma&description=Lets+Karma+see+what+you+finished.+Read-only.&contents=read&issues=read&pull_requests=read&statuses=read&actions=read&expires_in=90";
+const seen = (a) => SEES[a.id] ?? a.sees.replace(/ they | their /g, (w) => w === " they " ? " you " : " your ").replace(/^./, (c) => c.toUpperCase());
 const connecting = (m) => { const app = S.apps.find((a) => a.id === (ui.connect[m.id] ?? m.app)); return app && (!app.connected || app.refused) ? app : null; };
 const openApp = (m, id) => { ui.connect[m.id] = id; ui.given = {}; ui.notice = ""; render(); };
 function appRow(m, a) {
-  const again = a.refused && S.local && glass("Connect again", () => openApp(m, a.id));
-  if (!a.connected) return h("div", { class: "line app" }, logo(a), h("span", {}, h("b", {}, a.name), h("span", { class: "mut" }, SEES[a.id] ?? a.sees.replace(/ they | their /g, (w) => w === " they " ? " you " : " your ").replace(/^./, (c) => c.toUpperCase()))), S.local && glass("Connect", () => openApp(m, a.id), { "aria-label": `Connect ${a.name}` }));
+  const again = a.refused && S.local && glass(t("Connect again"), () => openApp(m, a.id));
+  if (!a.connected) return h("div", { class: "line app" }, logo(a), h("span", {}, h("b", {}, a.name), h("span", { class: "mut" }, t(seen(a)))), S.local && glass(t("Connect"), () => openApp(m, a.id), { "aria-label": t("Connect {name}", { name: a.name }) }));
   return h("div", { class: "line app" }, logo(a), h("span", {}, h("b", {}, a.name), h("span", { class: a.trouble ? "mut late" : "mut" }, a.trouble || a.who)),
-    again || (S.local && glass("Disconnect", () => act("disconnect", { app: a.id }), { "aria-label": `Disconnect ${a.name}` })),
-    h("label", { class: "tick" }, flip(`Look in ${a.name}`, a.on, () => act("toggle_app", { app: a.id }))));
+    again || (S.local && glass(t("Disconnect"), () => act("disconnect", { app: a.id }), { "aria-label": t("Disconnect {name}", { name: a.name }) })),
+    h("label", { class: "tick" }, flip(t("Look in {name}", { name: a.name }), a.on, () => act("toggle_app", { app: a.id }))));
 }
 const KINDS = ["Study", "Coding practice", "Code", "Planning", "Writing and email"];
 /** Every app, by kind. Typing hides what doesn't match, without redrawing, so the box keeps its place. */
 function appList(m) {
   const groups = KINDS.map((kind) => {
-    const rows = S.apps.filter((a) => a.kind === kind).map((a) => [`${a.name} ${kind} ${a.sees}`.toLowerCase(), appRow(m, a)]);
-    return { rows, el: h("div", { class: "group" }, h("h4", {}, kind), rows.map(([, row]) => row)) };
+    const rows = S.apps.filter((a) => a.kind === kind).map((a) => [`${a.name} ${kind} ${a.sees} ${t(kind)} ${t(seen(a))}`.toLowerCase(), appRow(m, a)]);
+    return { rows, el: h("div", { class: "group" }, h("h4", {}, t(kind)), rows.map(([, row]) => row)) };
   });
-  const none = h("div", { class: "mut", role: "status" }, "No app matches that.");
+  const none = h("div", { class: "mut", role: "status" }, t("No app matches that."));
   const sift = (text) => {
     const words = (ui.find[m.id] = text).toLowerCase().split(/\s+/);
     for (const { rows, el } of groups) {
@@ -498,12 +522,12 @@ function appList(m) {
     }
     none.hidden = groups.some((g) => !g.el.hidden);
   };
-  const box = h("input", { class: "field", type: "search", "aria-label": "Search apps", placeholder: "Search apps", autocomplete: "off", spellcheck: "false", value: ui.find[m.id] ?? "", oninput: (e) => sift(e.target.value), onkeydown: (e) => { if (e.key === "Enter") e.preventDefault(); } });
+  const box = h("input", { class: "field", type: "search", "aria-label": t("Search apps"), placeholder: t("Search apps"), autocomplete: "off", spellcheck: "false", value: ui.find[m.id] ?? "", oninput: (e) => sift(e.target.value), onkeydown: (e) => { if (e.key === "Enter") e.preventDefault(); } });
   sift(ui.find[m.id] ?? "");
   return h("div", { class: "card pad apps" }, box, groups.map((g) => g.el), none);
 }
 function connectCard(m, app) {
-  const field = (name, label, extra = {}) => h("input", { class: "field", "aria-label": label, placeholder: label, autocomplete: "off", autocapitalize: "none", spellcheck: "false", value: ui.given[name] ?? "", oninput: (e) => { ui.given[name] = e.target.value; }, ...extra });
+  const field = (name, label, extra = {}) => h("input", { class: "field", "aria-label": t(label), placeholder: t(label), autocomplete: "off", autocapitalize: "none", spellcheck: "false", value: ui.given[name] ?? "", oninput: (e) => { ui.given[name] = e.target.value; }, ...extra });
   const small = (...text) => h("div", { class: "mut" }, ...text);
   const secret = { type: "password", autocomplete: "new-password" };
   const connect = async (given) => {
@@ -515,32 +539,32 @@ function connectCard(m, app) {
     render();
   };
   const described = ({ steps, link, fields, note }) => [
-    h("div", {}, steps), link && out(...link),
-    ...fields.map((f) => field(f.name, f.label, f.secret ? secret : {})), note && small(note),
+    h("div", {}, t(steps)), link && out(t(link[0]), link[1]),
+    ...fields.map((f) => field(f.name, f.label, f.secret ? secret : {})), note && small(t(note)),
   ];
   const parts = app.form ? described(app.form) : {
     gmail: () => [
-      h("div", {}, "Make an app password for Karma in your Google Account, then paste it here. Your account needs 2-Step Verification for this."),
-      out("Open Google's app passwords", "https://myaccount.google.com/apppasswords"),
+      h("div", {}, t("Make an app password for Karma in your Google Account, then paste it here. Your account needs 2-Step Verification for this.")),
+      out(t("Open Google's app passwords"), "https://myaccount.google.com/apppasswords"),
       field("address", "Gmail address", { type: "email" }), field("password", "App password, 16 letters", secret),
-      small("Karma opens only your Sent folder, and only to read. The app password itself could do more, so it stays on this laptop, and you can remove it in your Google Account at any time."),
+      small(t("Karma opens only your Sent folder, and only to read. The app password itself could do more, so it stays on this laptop, and you can remove it in your Google Account at any time.")),
     ],
     github: () => [
-      app.gh && h("div", { class: "stack" }, h("div", {}, "This laptop has GitHub's gh command. If you're signed in there, Karma can use that. It could do more than read, but Karma only reads."), h("div", { class: "row" }, pill("Use my gh sign-in", () => connect({ gh: true }), true, { disabled: ui.signing }))),
-      h("div", {}, app.gh ? "Or make a token that can only read, and paste it here." : "Make a token that can only read, and paste it here."),
-      out("Make a read-only token on GitHub", TOKEN),
-      small('Under "Repository access", pick the repositories you work in.'),
-      field("token", "GitHub token", secret), small("It's saved only on this laptop."),
+      app.gh && h("div", { class: "stack" }, h("div", {}, t("This laptop has GitHub's gh command. If you're signed in there, Karma can use that. It could do more than read, but Karma only reads.")), h("div", { class: "row" }, pill(t("Use my gh sign-in"), () => connect({ gh: true }), true, { disabled: ui.signing }))),
+      h("div", {}, app.gh ? t("Or make a token that can only read, and paste it here.") : t("Make a token that can only read, and paste it here.")),
+      out(t("Make a read-only token on GitHub"), TOKEN),
+      small(t('Under "Repository access", pick the repositories you work in.')),
+      field("token", "GitHub token", secret), small(t("It's saved only on this laptop.")),
     ],
     moodle: () => [
-      h("div", {}, "Sign in the way you do in Moodle's own app."),
+      h("div", {}, t("Sign in the way you do in Moodle's own app.")),
       field("site", "Moodle address, such as moodle.college.edu", { type: "url", inputmode: "url" }), field("user", "Username"), field("password", "Password", secret),
-      small("Karma swaps your password for a key and doesn't keep it. If your college signs you in through Google or a page of its own, this won't work."),
+      small(t("Karma swaps your password for a key and doesn't keep it. If your college signs you in through Google or a page of its own, this won't work.")),
     ],
   }[app.id]();
   return h("form", { class: "card pad", novalidate: true, onsubmit: (e) => { e.preventDefault(); if (!ui.signing) connect({ ...ui.given }); } },
-    h("h2", {}, `Connect ${app.name}`), parts, m === PLUGINS && trouble(),
-    h("div", { class: "row" }, h("button", { type: "submit", class: app.gh ? "pill" : "pill main", disabled: ui.signing }, ui.signing ? "Connecting" : "Connect"), pill("Cancel", () => openApp(m, ""), false, { disabled: ui.signing })));
+    h("h2", {}, t("Connect {name}", { name: app.name })), parts, m === PLUGINS && trouble(),
+    h("div", { class: "row" }, h("button", { type: "submit", class: app.gh ? "pill" : "pill main", disabled: ui.signing }, ui.signing ? t("Connecting") : t("Connect")), pill(t("Cancel"), () => openApp(m, ""), false, { disabled: ui.signing })));
 }
 
 /* ---------- key and folders ---------- */
@@ -551,42 +575,42 @@ async function browse(path) {
   render(true);
 }
 function keyCard() {
-  const input = h("input", { class: "field", type: "password", "aria-label": "Sarvam API key", placeholder: "Sarvam API key", autocomplete: "off" });
+  const input = h("input", { class: "field", type: "password", "aria-label": t("Sarvam API key"), placeholder: t("Sarvam API key"), autocomplete: "off" });
   return h("form", { class: "card pad", onsubmit: async (e) => { e.preventDefault(); if (await act("key", { key: input.value })) input.value = ""; } },
-    input, h("div", { class: "mut" }, "It's saved only on this laptop."), h("div", { class: "row" }, h("button", { type: "submit", class: "pill main" }, "Save key")));
+    input, h("div", { class: "mut" }, t("It's saved only on this laptop.")), h("div", { class: "row" }, h("button", { type: "submit", class: "pill main" }, t("Save key"))));
 }
 /** `bare` leaves the buttons to whoever shows it. */
 function folderCard(bare = false) {
   ui.picked ??= new Map(S.folders.map((f) => [f.path, f.label]));
-  if (!ui.browse) { browse(); return h("div", { class: "card pad mut" }, "Looking for your folders"); }
+  if (!ui.browse) { browse(); return h("div", { class: "card pad mut" }, t("Looking for your folders")); }
   const b = ui.browse, n = ui.picked.size;
   const flip = (f) => { ui.picked.has(f.path) ? ui.picked.delete(f.path) : ui.picked.set(f.path, `${b.label}/${f.name}`); render(true); };
   return h("div", { class: "card pad" },
-    h("div", { class: "edit" }, h("h2", {}, b.home ? "Your home folder" : b.label), !b.home && link("Back", () => browse(b.up))),
+    h("div", { class: "edit" }, h("h2", {}, b.home ? t("Your home folder") : b.label), !b.home && link(t("Back"), () => browse(b.up))),
     h("div", { class: "scroll" }, b.folders.length ? b.folders.map((f) => h("div", { class: "folder line" },
       h("label", { class: "pick" }, h("input", { type: "checkbox", checked: ui.picked.has(f.path), onchange: () => flip(f) }), h("span", {}, f.name)),
-      h("button", { type: "button", class: "icon", "aria-label": `Open ${f.name}`, onclick: () => browse(f.path) }, icon(ICONS.right, 18))))
-      : h("div", { class: "mut" }, "No folders in here.")),
-    n > 0 && h("div", { class: "mut" }, `Picked: ${[...ui.picked.values()].join(", ")}`),
-    !bare && h("div", { class: "row" }, pill(n ? `Watch ${n === 1 ? "this folder" : `these ${n} folders`}` : "Pick at least one", async () => {
+      h("button", { type: "button", class: "icon", "aria-label": t("Open {name}", { name: f.name }), onclick: () => browse(f.path) }, icon(ICONS.right, 18))))
+      : h("div", { class: "mut" }, t("No folders in here."))),
+    n > 0 && h("div", { class: "mut" }, t("Picked: {names}", { names: [...ui.picked.values()].join(", ") })),
+    !bare && h("div", { class: "row" }, pill(n === 1 ? t("Watch this folder") : n ? t("Watch these {n} folders", { n }) : t("Pick at least one"), async () => {
       if (!(await act("folders", { paths: [...ui.picked.keys()] }))) return;
       ui.adding = ui.picked = ui.browse = null;
       render();
-    }, true, { disabled: !n }), pill("Cancel", () => { ui.adding = ui.picked = ui.browse = null; render(); })));
+    }, true, { disabled: !n }), pill(t("Cancel"), () => { ui.adding = ui.picked = ui.browse = null; render(); })));
 }
-const keyAsk = (text) => talk(S.rejected ? "Paste another API key to keep going." : text, keyCard());
+const keyAsk = (text) => talk(S.rejected ? t("Paste another API key to keep going.") : text, keyCard());
 
 /* ---------- the thread ---------- */
 
 const talk = (text, card, error) => h("div", { class: `karma stack${error ? " error" : ""}` }, text && h("p", {}, text), card);
 /** Why the microphone didn't start, and which button to press again once that's sorted out. */
 export const micTrouble = (error, again) => error.name === "NotFoundError"
-  ? { text: "I can't find a microphone", hint: "Plug one in or switch it on, then try again. You can always type instead.", again }
-  : { text: "I can't use the microphone yet", hint: "Allow it for Karma in your browser's site settings, then try again. You can always type instead.", again };
+  ? { text: t("I can't find a microphone"), hint: t("Plug one in or switch it on, then try again. You can always type instead."), again }
+  : { text: t("I can't use the microphone yet"), hint: t("Allow it for Karma in your browser's site settings, then try again. You can always type instead."), again };
 const micCard = ({ text, hint, again }) => h("div", { class: "card alert" },
   h("span", { class: "badge" }, icon(ICONS.mute, 22, { "stroke-width": 1.8 })),
-  h("div", {}, h("h2", {}, text), h("div", { class: "mut" }, hint), pill("Try again", () => { notice(""); $(again).click(); })),
-  cross("Dismiss", () => notice("")));
+  h("div", {}, h("h2", {}, text), h("div", { class: "mut" }, hint), pill(t("Try again"), () => { notice(""); $(again).click(); })),
+  cross(t("Dismiss"), () => notice("")));
 const tries = (...texts) => h("div", { class: "row" }, texts.map((x) => pill(x, () => say(x))));
 const HELP = () => [
   ["I tell you what matters", "Each morning, and before something is due. I also look for things you left open in your notes."],
@@ -594,9 +618,9 @@ const HELP = () => [
   ["I can draft what's missing", "Once part of a task is done. It goes in your file only when you tap Add, or clearly say yes out loud."],
   canRecord && ["You can just talk", "Tap the wave beside the mic, and cut in whenever you like."],
   ["I only look where you let me", "In the folders you pick, and in the apps you connect. For anything else, open the task and tap Mark done."],
-].filter(Boolean);
-const reasons = (m) => m.advice && h("div", { class: "mut" }, `${m.advice} ${m.seen ? `I saw ${m.seen}` : ""}`);
-const answers = (m) => h("div", { class: "row" }, pill("Yes, it's done", () => act("answer", { message: m.id, yes: true }), m.lean !== ""), pill("Not yet", () => act("answer", { message: m.id, yes: false })));
+].filter(Boolean).map((pair) => pair.map((x) => t(x)));
+const reasons = (m) => m.advice && h("div", { class: "mut" }, `${m.advice} ${m.seen ? t("I saw {what}", { what: m.seen }) : ""}`);
+const answers = (m) => h("div", { class: "row" }, pill(t("Yes, it's done"), () => act("answer", { message: m.id, yes: true }), m.lean !== ""), pill(t("Not yet"), () => act("answer", { message: m.id, yes: false })));
 export function build(m) {
   if (m.role === "user") return h("div", { class: "me" }, h("span", {}, m.text));
   const task = m.task && S.tasks.find((t) => t.id === m.task);
@@ -608,15 +632,15 @@ export function build(m) {
     case "suggestion": return talk(m.text, suggestionCard(m));
     case "ask": return talk(m.text, m.answer ? h("div", { class: "mut" }, m.answer) : task && h("div", { class: "stack" }, reasons(m), answers(m)));
     case "brief": return talk(m.text, briefCard());
-    case "noticed": return talk(m.text, roomy.matches ? S.noticed.length > 0 && h("div", { class: "mut" }, "They're on the left.") : looseCard());
+    case "noticed": return talk(m.text, roomy.matches ? S.noticed.length > 0 && h("div", { class: "mut" }, t("They're on the left.")) : looseCard());
     case "log": return talk(m.text, logCard());
     case "sent": return talk(m.text, sentCard());
     case "places": return talk(m.text, placesCard(m));
     case "due": return talk(m.text, dueCard());
-    case "examples": return talk(m.text, !roomy.matches && tries("Update my resume", "Finish my README")); // the board has some too
+    case "examples": return talk(m.text, !roomy.matches && tries(t("Update my resume"), t("Finish my README"))); // the board has some too
     case "help": return talk(m.text, h("div", { class: "stack" },
       h("div", { class: "card pad" }, HELP().map(([what, more]) => h("div", {}, h("b", {}, what), h("div", { class: "mut" }, more)))),
-      S.started && tries("What's new?", "What's on my list?", S.due.length ? "What's due?" : "Connect an app")));
+      S.started && tries(t("What's new?"), t("What's on my list?"), S.due.length ? t("What's due?") : t("Connect an app"))));
     default: return talk(m.text, null, m.error);
   }
 }
@@ -657,21 +681,21 @@ function go(step) {
 function petalMap(step, from, age) {
   const svg = flower(230, step / 6, from, age);
   svg.children[step].lastChild.setAttribute("fill-opacity", 0.4); // the one that's next
-  return h("div", { class: "petals", role: "img", "aria-label": `Step ${step + 1} of 6: ${STEPS[step]}` }, svg,
+  return h("div", { class: "petals", role: "img", "aria-label": t("Step {n} of 6: {name}", { n: step + 1, name: t(STEPS[step]) }) }, svg,
     STEPS.map((name, k) => {
-      const label = h("span", { class: k === step ? "now" : k < step ? "done" : "" }, name), turn = k * Math.PI / 3;
+      const label = h("span", { class: k === step ? "now" : k < step ? "done" : "" }, t(name)), turn = k * Math.PI / 3;
       Object.assign(label.style, { left: `${50 + 66 * Math.sin(turn)}%`, top: `${50 - 60 * Math.cos(turn)}%` });
       return label;
     }));
 }
 /** What Karma does, shown once: they say it, they do it, it gets ticked. */
 const sample = () => h("div", { class: "sample" },
-  h("div", {}, h("b", {}, "You say it"), h("div", { class: "me" }, h("span", {}, "Update my resume with my new job"))),
-  h("div", {}, h("b", {}, "You do it"), h("div", { class: "page-bit" }, h("div", { class: "mut" }, "resume.md"), h("div", {}, "Experience"), h("div", { class: "fresh" }, "Engineer, Acme"), h("div", {}, "Intern, Beta"))),
-  h("div", {}, h("b", {}, "I tick it off"), h("div", { class: "check" }, mark(true), h("div", {}, h("b", {}, "Shows the new job"), h("div", { class: "mut" }, '1 new line in resume.md: "Engineer, Acme"')))));
+  h("div", {}, h("b", {}, t("You say it")), h("div", { class: "me" }, h("span", {}, t("Update my resume with my new job")))),
+  h("div", {}, h("b", {}, t("You do it")), h("div", { class: "page-bit" }, h("div", { class: "mut" }, "resume.md"), h("div", {}, t("Experience")), h("div", { class: "fresh" }, t("Engineer, Acme")), h("div", {}, t("Intern, Beta")))),
+  h("div", {}, h("b", {}, t("I tick it off")), h("div", { class: "check" }, mark(true), h("div", {}, h("b", {}, t("Shows the new job")), h("div", { class: "mut" }, t('1 new line in {name}: "{line}"', { name: "resume.md", line: t("Engineer, Acme") }))))));
 const FIRST = [
-  () => ({ title: "The to-do list you never have to update", about: "Tell me what you need to do, then just do it. I look at the work itself and tick it off, with proof.",
-    show: sample(), next: "Set me up", then: () => go(1) }),
+  () => !S.picked ? { title: t("What is your main language?"), show: languageAsk() } : ({ title: t("The to-do list you never have to update"), about: t("Tell me what you need to do, then just do it. I look at the work itself and tick it off, with proof."),
+    show: h("div", { class: "stack" }, sample(), languagePick()), next: t("Set me up"), then: () => go(1) }),
   () => {
     const typed = () => !!(ui.given.key ?? "").trim();
     const save = async () => {
@@ -683,21 +707,21 @@ const FIRST = [
       ui.saving = false;
       if (done) go(2); else render(true);
     };
-    const field = h("input", { class: "field", type: "password", "aria-label": "Sarvam API key", placeholder: S.key ? "Paste another key to use that instead" : "Paste your Sarvam API key", autocomplete: "off", spellcheck: "false", value: ui.given.key ?? "",
+    const field = h("input", { class: "field", type: "password", "aria-label": t("Sarvam API key"), placeholder: S.key ? t("Paste another key to use that instead") : t("Paste your Sarvam API key"), autocomplete: "off", spellcheck: "false", value: ui.given.key ?? "",
       oninput: () => { ui.given.key = field.value; const next = $("next"); if (next) next.disabled = !typed() && !S.key; }, onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } } });
-    return { title: S.key ? "Your key is in place" : "Give me a key to think with", about: "I use Sarvam's models to understand your tasks and judge your work. They run on your own Sarvam account and its credits.",
-      show: h("div", { class: "stack" }, !S.key && out("Get a key from Sarvam", "https://indus.sarvam.ai/"), field, h("div", { class: "mut" }, "It's saved only on this laptop.")),
-      next: ui.saving ? "Checking the key" : "Continue", ready: !ui.saving && (S.key || typed()), then: save };
+    return { title: S.key ? t("Your key is in place") : t("Give me a key to think with"), about: t("I use Sarvam's models to understand your tasks and judge your work. They run on your own Sarvam account and its credits."),
+      show: h("div", { class: "stack" }, !S.key && out(t("Get a key from Sarvam"), "https://indus.sarvam.ai/"), field, h("div", { class: "mut" }, t("It's saved only on this laptop."))),
+      next: ui.saving ? t("Checking the key") : t("Continue"), ready: !ui.saving && (S.key || typed()), then: save };
   },
-  () => ({ title: "Where may I look?", about: "Pick the folders you work in. I see nothing outside them. While I watch a task, I send Sarvam the text of files that change there. I skip files that look like secrets, and blank out keys I recognise.",
+  () => ({ title: t("Where may I look?"), about: t("Pick the folders you work in. I see nothing outside them. While I watch a task, I send Sarvam the text of files that change there. I skip files that look like secrets, and blank out keys I recognise."),
     show: folderCard(true),
-    next: "Continue", ready: ui.picked?.size > 0, then: async () => { if (await act("folders", { paths: [...ui.picked.keys()] })) { ui.picked = ui.browse = null; go(3); } } }),
+    next: t("Continue"), ready: ui.picked?.size > 0, then: async () => { if (await act("folders", { paths: [...ui.picked.keys()] })) { ui.picked = ui.browse = null; go(3); } } }),
   () => {
     const form = connecting(PLUGINS), some = S.apps.some((a) => a.connected);
-    return { title: "Do you finish things in apps too?", about: !form && "Connect the ones you use, and I can tick off what you do there. I only ever read from them.",
-      show: placesCard(PLUGINS), next: !form && (some ? "Continue" : "Skip for now"), then: () => go(4) };
+    return { title: t("Do you finish things in apps too?"), about: !form && t("Connect the ones you use, and I can tick off what you do there. I only ever read from them."),
+      show: placesCard(PLUGINS), next: !form && (some ? t("Continue") : t("Skip for now")), then: () => go(4) };
   },
-  () => ({ title: "When should I speak up?", about: "I send no reminders between 10 at night and 8 in the morning. You can change all of this later in Settings.", show: PAGES.general.draw(), next: "Start watching", then: () => act("begin") }),
+  () => ({ title: t("When should I speak up?"), about: t("I send no reminders between 10 at night and 8 in the morning. You can change all of this later in Settings."), show: PAGES.general.draw(), next: t("Start watching"), then: () => act("begin") }),
 ];
 let stepDrawn = -1, stepFrom = 6, stepAt = -Infinity;
 function drawSetup() {
@@ -709,10 +733,10 @@ function drawSetup() {
     delete panes.step;
     $("petals").replaceChildren(petalMap(step, stepFrom, 0));
   }
-  pane("step", [step, S.key, S.apps, S.brief, S.notify, S.login, S.icon, offline, ui.notice, ui.saving, step === 3 && placesFrom(PLUGINS), step === 2 && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]], () => {
+  pane("step", [step, S.lang, S.picked, S.key, S.apps, S.brief, S.notify, S.login, S.icon, offline, ui.notice, ui.saving, step === 3 && placesFrom(PLUGINS), step === 2 && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]], () => {
     const { title, about, show, next, ready = true, then } = FIRST[step]();
     return h("div", { class: "step page" }, h("div", { class: "step-body" }, h("h2", { tabindex: -1 }, title), about && h("p", { class: "mut" }, about), show, !(step === 3 && !next) && trouble()),
-      next && h("div", { class: "step-foot" }, step > 0 && pill("Back", () => go(step - 1)), h("span", {}), pill(next, then, true, { id: "next", disabled: !ready })));
+      next && h("div", { class: "step-foot" }, step > 0 && pill(t("Back"), () => go(step - 1)), h("span", {}), pill(next, then, true, { id: "next", disabled: !ready })));
   });
   if (moved && stepFrom < 6) $("step").querySelector("h2").focus({ preventScroll: true });
 }
@@ -724,7 +748,7 @@ function land() {
   if (still.matches || document.hidden || !document.startViewTransition) return change();
   document.startViewTransition(change).ready.catch(() => {});
 }
-const elsewhere = () => [["w1", talk("Hi, I'm Karma, the to-do list you never have to update.")], ["w2", talk("Finish setting me up on your laptop, then come back here.")]];
+const elsewhere = () => [["w1", talk(t("Hi, I'm Karma, the to-do list you never have to update."))], ["w2", talk(t("Finish setting me up on your laptop, then come back here."))]];
 
 let bloomed; // when the last petal opened, with their first task
 /** What to do next, for someone new, until Karma has ticked something off for them. */
@@ -732,14 +756,14 @@ function guide() {
   const done = () => act("guide"), task = S.tasks[0];
   bloomed ??= S.guide === "work" && panes.board ? performance.now() : -Infinity;
   const whole = () => flower(44, 1, 5, performance.now() - bloomed);
-  if (S.guide === "work" && task) return h("div", { class: "card guide" }, whole(), h("div", {}, h("b", {}, "Now just do it"),
-    h("div", { class: "mut" }, task.drafts ? `${task.file ? `Open ${task.file}` : "Open a file for it"}, make a start and save. A few seconds after you stop, I look at it and tick what's done.`
-      : `Do it in ${task.where}, the way you always do. I look there every few minutes and tick what's done.`)), cross("Hide this", done));
-  if (S.guide === "tick") return h("div", { class: "card guide" }, whole(), h("div", {}, h("b", {}, "That was your first tick"),
-    h("div", { class: "mut" }, `You did the work and never touched the list. That's all there is to it.${S.brief ? ` Your first brief comes tomorrow at ${clock(S.brief)}.` : ""}`),
-    h("div", { class: "row" }, pill("Add another task", () => { done(); $("message").focus(); }),
-      S.local && !S.apps.some((a) => a.connected) && pill("Connect a plugin", () => { done(); openPanel("plugins"); }),
-      canRecord && pill("Talk with me", () => { done(); $("talk").click(); }))), cross("Hide this", done));
+  if (S.guide === "work" && task) return h("div", { class: "card guide" }, whole(), h("div", {}, h("b", {}, t("Now just do it")),
+    h("div", { class: "mut" }, task.drafts ? t("{open}, make a start and save. A few seconds after you stop, I look at it and tick what's done.", { open: task.file ? t("Open {name}", { name: task.file }) : t("Open a file for it") })
+      : t("Do it in {where}, the way you always do. I look there every few minutes and tick what's done.", { where: task.where }))), cross(t("Hide this"), done));
+  if (S.guide === "tick") return h("div", { class: "card guide" }, whole(), h("div", {}, h("b", {}, t("That was your first tick")),
+    h("div", { class: "mut" }, t("You did the work and never touched the list. That's all there is to it.") + (S.brief ? " " + t("Your first brief comes tomorrow at {time}.", { time: clock(S.brief) }) : "")),
+    h("div", { class: "row" }, pill(t("Add another task"), () => { done(); $("message").focus(); }),
+      S.local && !S.apps.some((a) => a.connected) && pill(t("Connect a plugin"), () => { done(); openPanel("plugins"); }),
+      canRecord && pill(t("Talk with me"), () => { done(); $("talk").click(); }))), cross(t("Hide this"), done));
   return null;
 }
 
@@ -751,37 +775,37 @@ let undone, fresh; // a deletion that's no news here any more, and one that stil
 function plot(task) {
   const key = `board:${task.id}`, edits = ui.editing[key], next = task.checks.find((c) => !c.met), { from, age } = growth(task), first = S.first?.task === task.id && !edits;
   return h("article", { class: first ? "plot first" : "plot", "data-row": key }, flower(92, task.met / task.checks.length, from, age),
-    h("div", { class: "about" }, first && S.tasks.filter(isOpenTask).length > 1 && h("div", { class: "tag" }, "Start here"),
+    h("div", { class: "about" }, first && S.tasks.filter(isOpenTask).length > 1 && h("div", { class: "tag" }, t("Start here")),
       h("h3", {}, task.name), h("div", { class: task.late ? "mut late" : "mut" }, task.status),
       edits ? editor(task, key, edits) : [
         ...task.checks.map((check) => checkLine(task, check)),
         first && h("div", { class: "start" }, firstRow(task)),
         h("div", { class: "foot" }, looking(task), h("div", { class: "row" },
           !first && next && shows(task, glass),
-          !(first && S.first.draft) && next && task.drafts && glass("Draft it for me", () => act("draft", { task: task.id, check: next.id }), { disabled: S.busy }),
-          glass("Edit", () => startEdit(task, key), { "aria-label": `Edit ${task.name}` }),
-          glass("Delete", () => act("delete", { task: task.id }), { "aria-label": `Delete ${task.name}` })))]));
+          !(first && S.first.draft) && next && task.drafts && glass(t("Draft it for me"), () => act("draft", { task: task.id, check: next.id }), { disabled: S.busy }),
+          glass(t("Edit"), () => startEdit(task, key), { "aria-label": t("Edit {name}", { name: task.name }) }),
+          glass(t("Delete"), () => act("delete", { task: task.id }), { "aria-label": t("Delete {name}", { name: task.name }) })))]));
 }
 const isOpenTask = (t) => t.met < t.checks.length;
 /** Something that waits for an answer: a question, or a draft to look at. */
 function need(m) {
   if (m.kind === "suggestion") return h("div", { "data-row": `need${m.id}` }, suggestionCard(m, "need"));
   const task = S.tasks.find((t) => t.id === m.task), check = task?.checks.find((c) => c.id === m.check);
-  return h("div", { class: "need", "data-row": `need${m.id}` }, h("b", {}, `Is "${check?.text}" done?`), h("div", { class: "mut" }, `For "${task?.name}". `, m.advice), m.seen && h("div", { class: "seen" }, `I saw ${m.seen}`), answers(m));
+  return h("div", { class: "need", "data-row": `need${m.id}` }, h("b", {}, t('Is "{check}" done?', { check: check?.text })), h("div", { class: "mut" }, t('For "{task}".', { task: task?.name }), " ", m.advice), m.seen && h("div", { class: "seen" }, t("I saw {what}", { what: m.seen })), answers(m));
 }
-const many = (n, one, more) => n === 1 ? `One ${one}` : `${n} ${more}`;
+const many = (n, one, more) => t(n === 1 ? one : more, { n });
 /** What Karma is doing this moment, or the last thing it did. */
 function nowLine() {
   const last = S.log.at(-1);
-  return S.doing ? `${S.doing}` : S.paused ? "Paused. I'm not looking at anything." : last ? `${did(last)}, ${dayName(last.at) === "Today" ? "" : `${dayName(last.at).toLowerCase()} `}${time(last.at)}` : "I'm watching. You'll see here what I do.";
+  return S.doing ? `${S.doing}` : S.paused ? t("Paused. I'm not looking at anything.") : last ? `${did(last)}, ${dayName(last.at) === t("Today") ? "" : `${dayName(last.at).toLowerCase()} `}${time(last.at)}` : t("I'm watching. You'll see here what I do.");
 }
 /** This month, with the days that are over crossed off. Weeks start on Monday. */
 function calendar() {
   const now = new Date(), year = now.getFullYear(), month = now.getMonth(), today = now.getDate();
   const gap = (new Date(year, month, 1).getDay() + 6) % 7, days = new Date(year, month + 1, 0).getDate();
-  const title = now.toLocaleDateString([], { month: "long", year: "numeric" });
-  return h("div", { class: "calendar", role: "group", "aria-label": `${title}. Today is the ${today}.` }, h("b", {}, title),
-    h("div", { class: "month", "aria-hidden": "true" }, [..."MTWTFSS"].map((d) => h("small", {}, d)), Array.from({ length: gap }, () => h("span")),
+  const title = now.toLocaleDateString(locale(), { month: "long", year: "numeric" });
+  return h("div", { class: "calendar", role: "group", "aria-label": t("{month}. Today is the {day}.", { month: title, day: today }) }, h("b", {}, title),
+    h("div", { class: "month", "aria-hidden": "true" }, Array.from({ length: 7 }, (_, i) => h("small", {}, new Date(2026, 0, 5 + i).toLocaleDateString(lang === "en" ? "en" : `${lang}-IN`, { weekday: "narrow" }))), Array.from({ length: gap }, () => h("span")),
       Array.from({ length: days }, (_, i) => h("span", { class: i + 1 < today ? "over" : i + 1 === today ? "today" : "" }, String(i + 1)))));
 }
 function board() {
@@ -792,49 +816,58 @@ function board() {
   const empty = !open.length && !needs.length, bare = empty && !done.length && !waits.length && !S.noticed.length && !(S.removed && S.removed !== undone);
   const fresh = empty && !done.length && ["task", "plan"].includes(S.guide) && S.guide; // their very first task, the last petal
   const add = () => { const text = ui.first.trim(); if (text && !S.busy) { ui.first = ""; say(text); } };
-  const field = fresh === "task" && h("input", { class: "field", type: "text", "aria-label": "Your first task", placeholder: "Such as: finish my lab report by Friday", maxlength: 600, autocomplete: "off", value: ui.first, disabled: S.busy, oninput: () => { ui.first = field.value; } });
+  const field = fresh === "task" && h("input", { class: "field", type: "text", "aria-label": t("Your first task"), placeholder: t("Such as: finish my lab report by Friday"), maxlength: 600, autocomplete: "off", value: ui.first, disabled: S.busy, oninput: () => { ui.first = field.value; } });
   if (fresh) return h("div", { class: bare ? "sheet bare" : "sheet" }, h("div", { class: "idle" }, flower(150, 5 / 6)),
-    h("h2", {}, fresh === "plan" ? "Does this look right?" : S.busy ? "One moment" : "What do you want to get done first?"),
-    h("p", { class: "mut" }, fresh === "plan" ? "On the right is what I'll look for. Change anything that's off, then press Looks right." : S.busy ? "I'm working out how to tell when it's done."
-      : "Pick something real that you can start today. I'll work out how to tell when it's done."),
-    field && h("form", { class: "first", onsubmit: (e) => { e.preventDefault(); add(); } }, field, h("button", { type: "submit", class: "pill main", disabled: S.busy }, "Add it")),
-    field && !S.busy && tries("Update my resume", "Finish my report by Friday"),
-    S.noticed.length > 0 && !S.busy && field && h("div", { class: "part" }, h("h3", { class: "soft" }, "Or start with something still open in your notes"), S.noticed.map(looseRow)));
+    h("h2", {}, fresh === "plan" ? t("Does this look right?") : S.busy ? t("One moment") : t("What do you want to get done first?")),
+    h("p", { class: "mut" }, fresh === "plan" ? t("On the right is what I'll look for. Change anything that's off, then press Looks right.") : S.busy ? t("I'm working out how to tell when it's done.")
+      : t("Pick something real that you can start today. I'll work out how to tell when it's done.")),
+    field && h("form", { class: "first", onsubmit: (e) => { e.preventDefault(); add(); } }, field, h("button", { type: "submit", class: "pill main", disabled: S.busy }, t("Add it"))),
+    field && !S.busy && tries(t("Update my resume"), t("Finish my report by Friday")),
+    S.noticed.length > 0 && !S.busy && field && h("div", { class: "part" }, h("h3", { class: "soft" }, t("Or start with something still open in your notes")), S.noticed.map(looseRow)));
   return h("div", { class: bare ? "sheet bare" : "sheet" },
     empty && h("div", { class: "top" }, h("div", { class: "idle" }, flower(150, done.length ? 1 : 0)), calendar()),
-    h("h2", {}, needs.length ? many(needs.length, "thing needs you", "things need you") : open.length ? many(open.length, "thing to do", "things to do") : done.length ? "All done" : "What do you want to get done?"),
-    empty ? h("p", { class: "mut" }, "Tell me, then just do it. I look at the work itself, and tick it off when I see the proof.")
+    h("h2", {}, needs.length ? many(needs.length, "One thing needs you", "{n} things need you") : open.length ? many(open.length, "One thing to do", "{n} things to do") : done.length ? t("All done") : t("What do you want to get done?")),
+    empty ? h("p", { class: "mut" }, t("Tell me, then just do it. I look at the work itself, and tick it off when I see the proof."))
       : h("p", { class: "mut now" }, h("i", {}), h("span", { id: "now" }, nowLine())),
     (!needs.length || S.guide === "tick") && guide(),
-    empty && tries("Update my resume", "Finish my report by Friday", "What can you do?"),
+    empty && tries(t("Update my resume"), t("Finish my report by Friday"), t("What can you do?")),
     needs.length > 0 && h("div", { class: "needs" }, needs.map(need)),
-    needs.length > 0 && open.length > 0 && h("h3", { class: "soft gap" }, many(open.length, "thing to do", "things to do")),
+    needs.length > 0 && open.length > 0 && h("h3", { class: "soft gap" }, many(open.length, "One thing to do", "{n} things to do")),
     open.map(plot),
     S.removed && S.removed !== undone && removedRow(),
-    !empty && h("button", { type: "button", class: "line add", onclick: () => $("message").focus() }, icon(ICONS.plus, 22, { "stroke-width": 1.8 }), "Add a task"),
-    S.noticed.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, "Still open in your notes and email"), S.noticed.map(looseRow)),
-    waits.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, "Waiting in your apps"), waits.map(dueRow)),
-    done.length > 0 && h("div", { class: "part finished" }, h("h3", { class: "soft" }, "Finished"), few.map((t) => taskRow(t, `board:${t.id}`)),
-      few.length < done.length && link(`Show all ${done.length}`, () => { ui.allDone = true; render(); })));
+    !empty && h("button", { type: "button", class: "line add", onclick: () => $("message").focus() }, icon(ICONS.plus, 22, { "stroke-width": 1.8 }), t("Add a task")),
+    S.noticed.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, t("Still open in your notes and email")), S.noticed.map(looseRow)),
+    waits.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, t("Waiting in your apps")), waits.map(dueRow)),
+    done.length > 0 && h("div", { class: "part finished" }, h("h3", { class: "soft" }, t("Finished")), few.map((t) => taskRow(t, `board:${t.id}`)),
+      few.length < done.length && link(t("Show all {n}", { n: done.length }), () => { ui.allDone = true; render(); })));
 }
 const lately = () => S.log.filter((e) => e.kind !== "watch").slice(-3).reverse(); // they know what they added themselves
 function side() {
   const on = S.apps.filter((a) => a.connected), wrong = on.find((a) => a.trouble);
-  return h("div", { class: "places" }, h("h2", { class: "soft" }, "Where I look"),
-    S.folders.map((f) => h("label", { class: "pick" }, icon(ICONS.folder, 20, { "stroke-width": 1.7 }), h("span", {}, f.label, f.full && h("span", { class: "mut" }, "Too many files to follow the deepest ones")),
-      flip(`Look in ${f.label}`, f.on, () => act("toggle_folder", { path: f.path })))),
-    S.local && h("button", { type: "button", class: "pick add", onclick: () => { openPanel("folders"); pickFolders(FOLDERS.id); } }, icon(ICONS.plus, 20, { "stroke-width": 1.7 }), "Add a folder"),
+  return h("div", { class: "places" }, h("h2", { class: "soft" }, t("Where I look")),
+    S.folders.map((f) => h("label", { class: "pick" }, icon(ICONS.folder, 20, { "stroke-width": 1.7 }), h("span", {}, f.label, f.full && h("span", { class: "mut" }, t("Too many files to follow the deepest ones"))),
+      flip(t("Look in {name}", { name: f.label }), f.on, () => act("toggle_folder", { path: f.path })))),
+    S.local && h("button", { type: "button", class: "pick add", onclick: () => { openPanel("folders"); pickFolders(FOLDERS.id); } }, icon(ICONS.plus, 20, { "stroke-width": 1.7 }), t("Add a folder")),
     h("button", { type: "button", class: "pick", onclick: () => openPanel("plugins") }, icon(ICONS.plug, 20, { "stroke-width": 1.7 }),
-      h("span", {}, "Plugins", h("span", { class: wrong ? "mut late" : "mut" }, wrong ? wrong.trouble : on.map((a) => a.on ? a.name : `${a.name} (off)`).join(", ") || "None connected yet")), icon(ICONS.right, 16)),
-    lately().length > 0 && h("div", { class: "lately" }, h("header", {}, h("h2", { class: "soft" }, "Lately"), link("See more", () => say("What have you done lately?"))), lately().map((e) => h("div", {}, did(e), h("time", { class: "mut" }, dayName(e.at) === "Today" ? time(e.at) : dayName(e.at))))));
+      h("span", {}, t("Plugins"), h("span", { class: wrong ? "mut late" : "mut" }, wrong ? wrong.trouble : on.map((a) => a.on ? a.name : t("{name} (off)", { name: a.name })).join(", ") || t("None connected yet"))), icon(ICONS.right, 16)),
+    lately().length > 0 && h("div", { class: "lately" }, h("header", {}, h("h2", { class: "soft" }, t("Lately")), link(t("See more"), () => say(t("What have you done lately?")))), lately().map((e) => h("div", {}, did(e), h("time", { class: "mut" }, dayName(e.at) === "Today" ? time(e.at) : dayName(e.at))))));
 }
+/** The language of the screen and of what Karma writes. */
+function languagePick() {
+  const pick = h("select", { "aria-label": t("Language"), onchange: () => act("language", { code: pick.value }) }, Object.entries(S.languages).map(([code, name]) => h("option", { value: code, lang: code }, name)));
+  pick.value = S.lang;
+  return setting(t("Language"), t("For this screen and everything I write"), pick);
+}
+/** The first thing anyone sees: which language to use. Each is named as its own speakers write it. */
+const languageAsk = () => h("div", { class: "row", role: "group", "aria-label": t("Language") }, Object.entries(S.languages).map(([code, name]) =>
+    pill(name, () => act("language", { code }), false, { lang: code })));
 /** When Karma gives its daily brief. A time that was said in the conversation joins the choices. */
-const clock = (at) => new Date(2026, 0, 1, ...at.split(":")).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (at) => new Date(2026, 0, 1, ...at.split(":")).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 function briefPick() {
   const times = [...new Set(["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "18:00", "21:00", S.brief].filter(Boolean))].sort();
-  const pick = h("select", { "aria-label": "Daily brief", onchange: () => act("brief", { at: pick.value }) }, h("option", { value: "" }, "Off"), times.map((at) => h("option", { value: at }, clock(at))));
+  const pick = h("select", { "aria-label": t("Daily brief"), onchange: () => act("brief", { at: pick.value }) }, h("option", { value: "" }, t("Off")), times.map((at) => h("option", { value: at }, clock(at))));
   pick.value = S.brief;
-  return setting("Daily brief", "What's due, what needs you, and where to start", pick);
+  return setting(t("Daily brief"), t("What's due, what needs you, and where to start"), pick);
 }
 const panes = {};
 function pane(id, sources, make) {
@@ -882,9 +915,9 @@ menu.addEventListener("beforetoggle", (e) => {
   if (e.newState !== "open") return;
   const item = (text, d, onclick) => h("button", { type: "button", onclick: () => { menu.hidePopover(); onclick(); } }, icon(d, 20, { "stroke-width": 1.7 }), text);
   menu.replaceChildren(...[
-    ...(S?.started ? [item("Settings", ICONS.sliders, () => openPanel("general")), item("Plugins", ICONS.plug, () => openPanel("plugins")), item("What have you sent?", ICONS.plane, () => say("What have you sent?"))] : []),
-    isDark() ? item("Light theme", ICONS.sun, swapTheme) : item("Dark theme", ICONS.moon, swapTheme),
-    S?.local && item("Quit Karma", ICONS.power, quit)].filter(Boolean));
+    ...(S?.started ? [item(t("Settings"), ICONS.sliders, () => openPanel("general")), item(t("Plugins"), ICONS.plug, () => openPanel("plugins")), item(t("What have you sent?"), ICONS.plane, () => say(t("What have you sent?")))] : []),
+    isDark() ? item(t("Light theme"), ICONS.sun, swapTheme) : item(t("Dark theme"), ICONS.moon, swapTheme),
+    S?.local && item(t("Quit Karma"), ICONS.power, quit)].filter(Boolean));
   menu.firstChild.autofocus = true;
   const { right, bottom } = $("more").getBoundingClientRect();
   Object.assign(menu.style, { top: `${bottom + 4}px`, right: `${innerWidth - right}px` });
@@ -900,32 +933,33 @@ addEventListener("resize", () => menu.hidePopover());
 const FOLDERS = { id: "folders" }, PLUGINS = { id: "plugins", app: "" }; // the same cards the thread has, on their own page
 const setting = (name, more, control) => h("label", { class: "pick line" }, h("span", {}, h("b", {}, name), h("span", { class: "mut" }, more)), control);
 const PAGES = {
-  general: { name: "General", from: () => [S.brief, S.notify, S.login, S.icon], draw: () => h("div", { class: "card pad" },
+  general: { name: "General", from: () => [S.brief, S.notify, S.login, S.icon, S.lang], draw: () => h("div", { class: "card pad" },
+    languagePick(),
     briefPick(),
-    S.local && S.notify.able && setting("Desktop notifications", "When I tick something off, need an answer or have a reminder", flip("Desktop notifications", S.notify.on, () => act("notify"))),
-    S.local && setting("Start when I log in", "I start watching on my own, without opening a window", flip("Start when I log in", S.login, () => act("login"))),
-    S.local && h("div", { class: "pick line" }, h("span", {}, h("b", {}, "Karma's icon in your apps"), h("span", { class: "mut" }, "Opens me like any other app, without a terminal")), S.icon ? h("span", { class: "mut have" }, "Added") : glass("Add", () => act("icon"), { "aria-label": "Add Karma's icon to your apps" }))) },
+    S.local && S.notify.able && setting(t("Desktop notifications"), t("When I tick something off, need an answer or have a reminder"), flip(t("Desktop notifications"), S.notify.on, () => act("notify"))),
+    S.local && setting(t("Start when I log in"), t("I start watching on my own, without opening a window"), flip(t("Start when I log in"), S.login, () => act("login"))),
+    S.local && h("div", { class: "pick line" }, h("span", {}, h("b", {}, t("Karma's icon in your apps")), h("span", { class: "mut" }, t("Opens me like any other app, without a terminal"))), S.icon ? h("span", { class: "mut have" }, t("Added")) : glass(t("Add"), () => act("icon"), { "aria-label": t("Add Karma's icon to your apps") }))) },
   folders: { name: "Folders", about: "I see nothing outside these folders.", from: () => placesFrom(FOLDERS), draw: () => placesCard(FOLDERS) },
   plugins: { name: "Plugins", about: "Connect the apps you work in, and I can tick off what you finish there. I only ever read from them.", from: () => placesFrom(PLUGINS), draw: () => placesCard(PLUGINS) },
 };
-const trouble = () => (offline || ui.notice) && h("p", { class: "late", role: "alert" }, offline ? "I can't reach Karma. Open it again, then try once more." : ui.notice);
+const trouble = () => (offline || ui.notice) && h("p", { class: "late", role: "alert" }, offline ? t("I can't reach Karma. Open it again, then try once more.") : ui.notice);
 const tidyPanel = () => { ui.notice = ""; ui.given = {}; ui.connect[PLUGINS.id] = ""; if (ui.adding === FOLDERS.id) ui.adding = null; };
 function openPanel(page) {
   tidyPanel();
   ui.page = page;
   delete panes["panel-body"]; // a new page just appears, only changes on the same one glide
   panel.replaceChildren(
-    h("nav", { "aria-label": "Settings" }, h("h2", { id: "panel-title" }, "Settings"),
-      h("div", {}, Object.entries(PAGES).map(([id, { name }]) => h("button", { type: "button", "aria-current": id === page && "page", autofocus: id === page, onclick: () => { openPanel(id); panel.querySelector("[aria-current]").focus(); } }, name)))),
+    h("nav", { "aria-label": t("Settings") }, h("h2", { id: "panel-title" }, t("Settings")),
+      h("div", {}, Object.entries(PAGES).map(([id, { name }]) => h("button", { type: "button", "aria-current": id === page && "page", autofocus: id === page, onclick: () => { openPanel(id); panel.querySelector("[aria-current]").focus(); } }, t(name))))),
     h("div", { id: "panel-body", class: "page", tabindex: -1 }),
-    cross("Close settings", () => panel.close()));
+    cross(t("Close settings"), () => panel.close()));
   if (!panel.open) panel.showModal();
   render();
 }
 function drawPanel() {
   if (!panel.open) return;
   const { name, about, from, draw } = PAGES[ui.page], form = ui.page === "plugins" && connecting(PLUGINS);
-  pane("panel-body", [from(), S.local, offline, ui.notice], () => h("div", {}, h("h3", {}, name), about && !form && h("p", { class: "mut" }, about), draw(), !form && trouble()));
+  pane("panel-body", [from(), S.local, offline, ui.notice], () => h("div", {}, h("h3", {}, t(name)), about && !form && h("p", { class: "mut" }, t(about)), draw(), !form && trouble()));
   if (!panel.contains(document.activeElement)) $("panel-body").focus({ preventScroll: true }); // the button that was pressed is gone
 }
 panel.addEventListener("close", () => { tidyPanel(); render(true); });
@@ -946,7 +980,7 @@ stretch();
 
 const drawn = new Map();
 function render(force = false) {
-  if (!S) { if (offline) $("status").textContent = "Can't reach Karma"; return; }
+  if (!S) { if (offline) $("status").textContent = t("Can't reach Karma"); return; }
   if (stepDrawn >= 0 && S.started) return land();
   spread();
   drawPanel();
@@ -954,13 +988,13 @@ function render(force = false) {
   if (!S.started && !S.local) rows.push(...elsewhere().map(([key, node]) => [key, key, () => node]));
   const last = S.messages.at(-1)?.id;
   for (const m of S.messages) rows.push([m.id, JSON.stringify(depends(m)), () => build(m)]);
-  if (S.started && !S.key && S.local) rows.push(["key", `key${S.rejected}`, () => keyAsk("I need your Sarvam API key to keep going.")]);
+  if (S.started && !S.key && S.local) rows.push(["key", `key${S.rejected}`, () => keyAsk(t("I need your Sarvam API key to keep going."))]);
   if (!roomy.matches && !S.needs.length && ["work", "tick"].includes(S.guide)) rows.push(["guide", JSON.stringify([S.guide, S.tasks[0]?.id, S.brief]), () => h("div", {}, guide())]);
-  if (S.busy) rows.push(["busy", `busy${S.doing}`, () => h("div", { class: "note working" }, S.doing || "Thinking")]);
+  if (S.busy) rows.push(["busy", `busy${S.doing}`, () => h("div", { class: "note working" }, S.doing || t("Thinking"))]);
   waiting().forEach((text, i) => rows.push([`q${i}`, text, () => h("div", { class: "me" }, h("span", {}, text))]));
-  if (offline && waiting().length) rows.push(["qn", "qn", () => h("div", { class: "note" }, "I'll add this when your laptop is back.")]);
+  if (offline && waiting().length) rows.push(["qn", "qn", () => h("div", { class: "note" }, t("I'll add this when your laptop is back."))]);
   if (ui.notice && !panel.open && !settingUp()) rows.push(["notice", JSON.stringify(ui.notice), () => ui.notice.again ? h("div", { class: "karma" }, micCard(ui.notice)) : talk(ui.notice, null, true)]);
-  if (S.trouble && (S.key || !S.local)) rows.push(["trouble", S.trouble, () => talk(`${S.trouble} I'll keep trying.`, null, true)]);
+  if (S.trouble && (S.key || !S.local)) rows.push(["trouble", S.trouble, () => talk(`${S.trouble} ${t("I'll keep trying.")}`, null, true)]);
 
   const keep = new Set(rows.map(([key]) => key));
   const spots = new Map(moves() ? [...drawn].map(([key, { node }]) => [key, node.getBoundingClientRect()]) : []);
@@ -988,12 +1022,12 @@ function render(force = false) {
   settle(rows, spots);
 
   const on = [...S.folders, ...S.apps].filter((x) => x.on).length;
-  relabel($("status"), offline ? (S.local ? "Karma isn't running" : "Laptop asleep or offline")
-    : !S.started ? "Not watching yet" : S.doing && !roomy.matches ? S.doing : S.paused ? "Paused" : !on ? "Not watching"
-    : S.local ? `Watching ${on} ${on === 1 ? "place" : "places"}` : "Laptop connected");
+  relabel($("status"), offline ? (S.local ? t("Karma isn't running") : t("Laptop asleep or offline"))
+    : !S.started ? t("Not watching yet") : S.doing && !roomy.matches ? S.doing : S.paused ? t("Paused") : !on ? t("Not watching")
+    : S.local ? t(on === 1 ? "Watching {n} place" : "Watching {n} places", { n: on }) : t("Laptop connected"));
   $("places").disabled = !S.started || offline || (roomy.matches && roomier.matches); // there the places are on screen already
   $("pause").hidden = !S.started;
-  relabel($("pause"), S.paused ? "Start again" : "Pause");
+  relabel($("pause"), S.paused ? t("Start again") : t("Pause"));
   $("talk").disabled = !S.started || !S.key || offline;
   ready = true;
   for (const run of after) run();
@@ -1070,19 +1104,19 @@ $("mic").onclick = async () => {
     const type = recorder.mimeType || "audio/webm";
     recorder = null;
     $("mic").setAttribute("aria-pressed", "false");
-    hush("Writing that down");
+    hush(t("Writing that down"));
     try {
       const response = await fetch("/api/voice", { method: "POST", headers: { "Content-Type": type }, body: new Blob(parts, { type }) });
       const body = await response.json();
       if (response.ok) input.value = body.text; else { ui.notice = body.error; render(true); }
-    } catch { ui.notice = "I couldn't reach your laptop."; render(true); }
-    hush("Message Karma");
+    } catch { ui.notice = t("I couldn't reach your laptop."); render(true); }
+    hush(t("Message Karma"));
     buttons();
     input.focus();
   };
   recorder.start();
   $("mic").setAttribute("aria-pressed", "true");
-  hush("Listening. Tap the mic to stop");
+  hush(t("Listening. Tap the mic to stop"));
 };
 
 listen();

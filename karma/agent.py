@@ -7,7 +7,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-from . import files, judge, sarvam
+from . import files, i18n, judge, sarvam
 from .ahead import day, due_label
 from .engine import Problem
 
@@ -105,6 +105,8 @@ class Agent:
             state = karma.state
             out = [f"It is {time.strftime('%A %d %B %Y')}, {time.strftime('%I:%M %p').lstrip('0')}.",
                    "You are paused and not watching anything." if state["paused"] else f"You watch these folders: {', '.join(files.nice(root) for root in karma.roots()) or 'none'}."]
+            if state["lang"] != "en":
+                out.append(f"Their main language is {i18n.NAMES[state['lang']]}. Use it unless their last message is clearly in another.")
             on = [karma.apps.all[name] for name in karma.apps.on()]
             if on:
                 out.append("You also see these apps: " + "; ".join(f"{app.name} ({app.sees})" for app in on) + ".")

@@ -17,11 +17,12 @@ from urllib.parse import parse_qs, urlsplit
 from . import files, sarvam, store, ws
 from .ahead import from_day
 from .engine import Problem
+from .i18n import t
 from .live import Live
 
 WEB = Path(__file__).parent / "web"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".png": "image/png"}
+         ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".png": "image/png", ".json": "application/json"}
 MAX_BODY = 12_000_000
 PAIR_SECONDS = 600
 PROOF_SECONDS = 60
@@ -127,7 +128,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
 
         def do_GET(self):
             if not self.known_host():
-                return self.refuse(403, "Open Karma at the address it printed.")
+                return self.refuse(403, t("Open Karma at the address it printed."))
             url = urlsplit(self.path)
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path == "/pair":
@@ -140,7 +141,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
             if not url.path.startswith("/api/"):
                 return self.static(url.path)
             if not access.allows(self.headers.get("Cookie")):
-                return self.refuse(401, "This device isn't paired with Karma yet.")
+                return self.refuse(401, t("This device isn't paired with Karma yet."))
             if url.path == "/api/state":
                 since = int(query["since"]) if query.get("since", "").isdigit() else 0
                 with karma.changed:
@@ -150,24 +151,24 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 return self.live()
             if url.path == "/api/folders" and self.is_local():
                 return self.folders(query.get("path"))
-            return self.refuse(404, "Not found")
+            return self.refuse(404, t("Not found"))
 
         def live(self):
             # Browsers let any website open a WebSocket to this address, so unlike a page it must say where it comes from.
             if urlsplit(self.headers.get("Origin", "")).netloc not in names:
-                return self.refuse(403, "Not allowed")
+                return self.refuse(403, t("Not allowed"))
             if not karma.state["started"] or not sarvam.has_key():
-                return self.refuse(409, "Finish setting Karma up first.")
+                return self.refuse(409, t("Finish setting Karma up first."))
             browser = ws.accept(self)
             if not browser:
-                return self.refuse(400, "This is only for live mode.")
+                return self.refuse(400, t("This is only for live mode."))
             Live(karma, browser).run()
 
         def static(self, path):
             name = "index.html" if path == "/" else path.lstrip("/")
             file = (WEB / name).resolve()
             if WEB.resolve() not in file.parents or not file.is_file() or file.suffix not in TYPES:
-                return self.refuse(404, "Not found")
+                return self.refuse(404, t("Not found"))
             return self.reply(200, file.read_bytes(), TYPES[file.suffix])
 
         def folders(self, path):
@@ -182,19 +183,19 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
         def do_POST(self):
             origin = self.headers.get("Origin")
             if not self.known_host() or (origin and urlsplit(origin).netloc not in names):
-                return self.refuse(403, "Not allowed")
+                return self.refuse(403, t("Not allowed"))
             if self.path == "/api/open" and self.is_local() and access.proves(self.headers.get("X-Karma", "")):
                 return self.reply(200, {"code": access.new_code(), "phone": host != "127.0.0.1"})  # Karma was started again: it opens this one instead
             if not access.allows(self.headers.get("Cookie")):
-                return self.refuse(401, "This device isn't paired with Karma yet.")
+                return self.refuse(401, t("This device isn't paired with Karma yet."))
             size = self.headers.get("Content-Length", "")
             if not size.isdigit() or int(size) > MAX_BODY:
-                return self.refuse(413, "That's too large.")
+                return self.refuse(413, t("That's too large."))
             body, kind = self.rfile.read(int(size)), self.headers.get("Content-Type", "")
             try:
                 if self.path == "/api/voice" and kind.startswith("audio/"):
                     if len(body) < 1000:
-                        raise Problem("I didn't catch anything. Try again.")
+                        raise Problem(t("I didn't catch anything. Try again."))
                     karma.store.log_sent("Saaras", "A voice note", "To turn your speech into text", "")
                     text = sarvam.listen(body, kind)
                     karma.touch()
@@ -206,13 +207,13 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
             except (Problem, sarvam.SarvamError) as error:
                 return self.reply(400, {"error": str(error)})
             except (KeyError, TypeError, ValueError):
-                return self.reply(400, {"error": "I couldn't read that request."})
-            return self.refuse(404, "Not found")
+                return self.reply(400, {"error": t("I couldn't read that request.")})
+            return self.refuse(404, t("Not found"))
 
         def act(self, do):
             action = do["action"]
             if action in ("folders", "key", "notify", "connect", "disconnect", "quit", "login", "icon", "open") and not self.is_local():
-                raise Problem("Do that on your laptop.")
+                raise Problem(t("Do that on your laptop."))
             if action == "say":
                 karma.hear(str(do["text"]))
             elif action == "folders":
@@ -252,18 +253,20 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 karma.in_background(karma.take, str(do["noticed"]))
             elif action == "hush":
                 karma.ahead.hush(str(do["noticed"]))
+            elif action == "language":
+                karma.set_language(str(do["code"]))
             elif action == "brief":
                 karma.set_brief(str(do["at"]))
             elif action == "login":
                 try:
                     desktop.start_at_login(not desktop.starts_at_login())
                 except (OSError, subprocess.SubprocessError) as error:
-                    raise Problem("I couldn't change that on this system.") from error
+                    raise Problem(t("I couldn't change that on this system.")) from error
             elif action == "icon":
                 try:
                     desktop.install()
                 except (OSError, subprocess.SubprocessError) as error:
-                    raise Problem("I couldn't add the icon on this system.") from error
+                    raise Problem(t("I couldn't add the icon on this system.")) from error
             elif action == "guide":
                 karma.state["guide"] = False
             elif action == "flip":
@@ -283,7 +286,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
             elif action == "undo":
                 karma.undo(do["suggestion"])
             else:
-                raise Problem("I don't know how to do that.")
+                raise Problem(t("I don't know how to do that."))
 
     server = Server((host, port), Handler)
     return server
@@ -292,9 +295,9 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
 def save_key(key):
     key = key.strip()
     if not 8 <= len(key) <= 200 or any(c.isspace() for c in key):
-        raise Problem("That doesn't look like a Sarvam API key.")
+        raise Problem(t("That doesn't look like a Sarvam API key."))
     if sarvam.refuses(key):
-        raise Problem("Sarvam didn't accept that key. Copy it again, and check that no part is missing.")
+        raise Problem(t("Sarvam didn't accept that key. Copy it again, and check that no part is missing."))
     path = store.home() / ".env"
     path.touch(mode=0o600)
     os.chmod(path, 0o600)

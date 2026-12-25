@@ -12,8 +12,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import apps, files, judge, notify, sarvam
+from . import apps, files, i18n, indic, judge, notify, sarvam
 from .ahead import Ahead, day, deadline, due_label, from_day
+from .i18n import t
 from .store import key_of
 
 TICK_EVERY = 1.5  # seconds between looks at the disk
@@ -151,18 +152,19 @@ def clock(at=None):
     return time.strftime("%I:%M %p", time.localtime(at)).lstrip("0")
 
 
-def plural(count, noun):
-    return f"{count} {noun}" + ("" if count == 1 else "s")
+def plural(count, one, many, **values):
+    """The sentence for one of something, or for several."""
+    return t(one if count == 1 else many, n=count, **values)
 
 
 def listed(items):
-    return " and ".join(filter(None, [", ".join(items[:-1]), items[-1]]))
+    return f" {t('and')} ".join(filter(None, [", ".join(items[:-1]), items[-1]]))
 
 
 def question(text):
     """Which question to Karma this is, or None when it could be something to get done."""
     said = re.sub(r"\s+", " ", text.lower().replace("\u2019", "'")).strip(" .!?")
-    return next((kind for kind, forms in QUESTIONS.items() if any(re.fullmatch(form, said) for form in forms)), None)
+    return next((kind for kind, forms in QUESTIONS.items() if any(re.fullmatch(form, said) for form in forms)), None) or indic.question(text)
 
 
 def wanted(text, checks):
@@ -178,7 +180,7 @@ def brief_time(text):
         return ""
     found = BRIEF_AT.fullmatch(said)
     if not found:
-        return None
+        return indic.brief_time(text)
     hour, minute, half = int(found[found.re.groups - 2]), int(found[found.re.groups - 1] or 0), found[found.re.groups]
     hour = hour % 12 + 12 * (half == "pm") if half and 1 <= hour <= 12 else hour
     return f"{hour:02}:{minute:02}" if hour < 24 and minute < 60 else None
@@ -258,6 +260,7 @@ class Karma:
     def __init__(self, store):
         self.store = store
         self.state = store.state
+        i18n.use(self.state["lang"])
         self.lock = store.lock
         self.changed = threading.Condition(self.lock)
         self.version = int(time.time() * 1000)
@@ -333,13 +336,13 @@ class Karma:
         for task in self.state["tasks"]:
             if task["id"] == task_id:
                 return task
-        raise Problem("That task is no longer on your list.")
+        raise Problem(t("That task is no longer on your list."))
 
     def check(self, task, check_id):
         for check in task["checks"]:
             if check["id"] == check_id:
                 return check
-        raise Problem("That check is no longer there.")
+        raise Problem(t("That check is no longer there."))
 
     def roots(self):
         return [f["path"] for f in self.state["folders"] if f["on"]]
@@ -353,7 +356,8 @@ class Karma:
     def label(self, path):
         if path.startswith("@"):
             name = path[1:]
-            return self.apps.all[name].name + ("" if name in self.apps.on() else " (not connected)")
+            app = self.apps.all[name].name
+            return app if name in self.apps.on() else t("{name} (not connected)", name=app)
         root = self.root_of(path)
         if not root:
             return os.path.basename(path)
@@ -385,9 +389,9 @@ class Karma:
         for raw in paths:
             path = os.path.realpath(os.path.expanduser(str(raw)))
             if not os.path.isdir(path):
-                raise Problem("I can't find that folder.")
+                raise Problem(t("I can't find that folder."))
             if files.off_limits(path):
-                raise Problem("Pick a folder inside your home folder, not a hidden or system one.")
+                raise Problem(t("Pick a folder inside your home folder, not a hidden or system one."))
             if path not in clean:
                 clean.append(path)
         with self.lock:
@@ -400,14 +404,14 @@ class Karma:
     def begin(self):
         with self.lock:
             if not self.roots():
-                raise Problem("Pick at least one folder first.")
+                raise Problem(t("Pick at least one folder first."))
             first = not self.state["started"]
             self.state["started"] = True
             if first:
                 self.state["briefed"] = time.strftime("%Y-%m-%d")  # the first brief is tomorrow's
                 self.state["guide"] = True
-                self.say("Thanks. I send Sarvam your messages and the files that change in those folders. I skip files that look like secrets and blank out any keys I recognise.")
-                self.say('What do you want to get done first? You can also ask me "what can you do?" or "what have you sent?"', kind="examples")
+                self.say(t("Thanks. I send Sarvam your messages and the files that change in those folders. I skip files that look like secrets and blank out any keys I recognise."))
+                self.say(t('What do you want to get done first? You can also ask me "what can you do?" or "what have you sent?"'), kind="examples")
 
     def guide(self):
         """How far someone new has come: "task", "plan", "work" and "tick", or "" once they know their way."""
@@ -442,12 +446,12 @@ class Karma:
             if asked == "help":
                 self.show_help()
             if not self.state["started"]:
-                self.say("Pick where I may look first, then we can start.")
+                self.say(t("Pick where I may look first, then we can start."))
             elif asked == "help":
                 pass  # already answered, since it's worth asking before the start too
             elif brief is not None:
                 self.set_brief(brief)
-                self.say(f"I'll brief you at {brief_label(brief)} each day." if brief else "No more briefs. You can still ask me what's new.")
+                self.say(t("I'll brief you at {time} each day.", time=brief_label(brief)) if brief else t("No more briefs. You can still ask me what's new."))
             elif asked == "brief":
                 self.in_background(self.show_brief)
             elif asked == "log":
@@ -463,7 +467,7 @@ class Karma:
             elif asked == "places":
                 self.show_places()
             elif asked == "apps":
-                self.show_places("I only ever read from your apps. Connect the ones you use:", app=app_in(text))
+                self.show_places(t("I only ever read from your apps. Connect the ones you use:"), app=app_in(text))
             elif asked == "due":
                 self.in_background(self.show_due)
             else:
@@ -471,45 +475,55 @@ class Karma:
 
     def show_list(self):
         if self.state["tasks"]:
-            self.say("Here's everything I'm watching for. Tap one to see the proof or change it.", kind="list")
+            self.say(t("Here's everything I'm watching for. Tap one to see the proof or change it."), kind="list")
         else:
-            self.say("Nothing yet. Tell me something you need to do.")
+            self.say(t("Nothing yet. Tell me something you need to do."))
 
     def show_sent(self):
-        self.say("This is everything I sent to Sarvam. Tap one to read it.", kind="sent")
+        self.say(t("This is everything I sent to Sarvam. Tap one to read it."), kind="sent")
 
     def show_brief(self):
-        with self.at_work("Seeing where things stand"):
+        with self.at_work(t("Seeing where things stand")):
             self.ahead.brief(asked=True)
 
     def show_log(self):
         if self.state["log"]:
-            self.say("Here's what happened lately.", kind="log")
+            self.say(t("Here's what happened lately."), kind="log")
         else:
-            self.say("Nothing yet. Give me something to watch for, and you'll see it here.")
+            self.say(t("Nothing yet. Give me something to watch for, and you'll see it here."))
 
     def show_loose(self):
-        with self.at_work("Looking through your notes"):
+        with self.at_work(t("Looking through your notes")):
             self.ahead.scan()
         if self.ahead.loose():
             self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "noticed"]
-            self.say("These are still open in your notes and email. Add the ones you want me to watch.", kind="noticed")
+            self.say(t("These are still open in your notes and email. Add the ones you want me to watch."), kind="noticed")
         else:
-            self.say("I looked through your recent notes and found nothing left open.")
+            self.say(t("I looked through your recent notes and found nothing left open."))
 
     def set_brief(self, at):
         """When to brief the user, as HH:MM, or "" for never."""
         if at and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
-            raise Problem("I couldn't read that time.")
+            raise Problem(t("I couldn't read that time."))
         with self.lock:
             self.state["brief"] = at
             if at and at <= time.strftime("%H:%M"):  # that has passed, so it starts tomorrow
                 self.state["briefed"] = time.strftime("%Y-%m-%d")
 
-    def show_help(self):
-        self.say("Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.", kind="help")
+    def set_language(self, code):
+        """The language of the screen and of what Karma writes. What's already in the chat stays as it was."""
+        if code not in i18n.LANGUAGES:
+            raise Problem(t("I don't speak that one yet."))
+        with self.lock:
+            self.state["lang"], self.state["lang_picked"] = code, True
+            self.state["voice"] = {**self.state["voice"], "last": f"{code}-IN"}
+            i18n.use(code)
 
-    def show_places(self, text="This is where I may look:", **extra):
+    def show_help(self):
+        self.say(t("Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list."), kind="help")
+
+    def show_places(self, text="", **extra):
+        text = text or t("This is where I may look:")
         with self.lock:
             self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "places"]
             self.say(text, kind="places", **extra)
@@ -518,17 +532,17 @@ class Karma:
         """What waits for the user in their apps."""
         on = [self.apps.all[name].name for name in self.apps.on() if self.apps.all[name].waiting]
         if not on:
-            self.show_places("Connect a calendar, or an app you get work from, and I can show you what's waiting there.", app="")
+            self.show_places(t("Connect a calendar, or an app you get work from, and I can show you what's waiting there."), app="")
             return
-        with self.at_work(f"Looking at {listed(on)}"):
+        with self.at_work(t("Looking at {names}", names=listed(on))):
             self.apps.look_now()
         with self.lock:
             troubles = [self.state["apps"][name]["trouble"] for name in self.apps.on() if self.state["apps"][name]["trouble"]]
             self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "due"]
             if self.apps.due():
-                self.say(" ".join([*troubles, "This is waiting for you. Tap Add and I'll tick it off once it's done."]), kind="due")
+                self.say(" ".join([*troubles, t("This is waiting for you. Tap Add and I'll tick it off once it's done.")]), kind="due")
             else:
-                self.say(" ".join(troubles) or f"Nothing is waiting for you on {listed(on)}.")
+                self.say(" ".join(troubles) or t("Nothing is waiting for you on {names}.", names=listed(on)))
 
     def connect(self, name, given):
         """Sign in to an app. What it needs is checked by using it, and only then kept."""
@@ -538,10 +552,10 @@ class Karma:
             raise Problem(str(error)) from error
         app = self.apps.all[name]
         with self.lock:
-            self.say(f"{app.name} is connected. {app.says}")
+            self.say(t("{name} is connected.", name=app.name) + " " + t(app.says))
             if self.state["apps"][name]["due"]:
                 self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "due"]
-                self.say("This is waiting for you there. Tap Add and I'll tick it off once it's done.", kind="due")
+                self.say(t("This is waiting for you there. Tap Add and I'll tick it off once it's done."), kind="due")
 
     def disconnect(self, name):
         try:
@@ -554,15 +568,15 @@ class Karma:
         with self.lock:
             due = next((d for d in self.apps.due() if d["item"] == item), None)
             if not due:
-                raise Problem("That one is no longer waiting for you.")
+                raise Problem(t("That one is no longer waiting for you."))
             if any(c.get("item") == item for t in self.state["tasks"] for c in t["checks"]):
-                raise Problem("That one is already on your list.")
+                raise Problem(t("That one is already on your list."))
             app = self.apps.all[due["app"]]
             task = self.add_task(due["name"], [{**self.new_check(due["check"]), "item": item}], "@" + app.id if app.proves else "*")
             self.set_due(task, due["at"])
             self.log("watch", task["name"], task)
-            how = f"{app.name} will tell me when it's done." if app.proves else "I'll look for proof in your work."
-            self.say(f"I'm watching for it. {how}", kind="task", task=task["id"])
+            how = t("{name} will tell me when it's done.", name=app.name) if app.proves else t("I'll look for proof in your work.")
+            self.say(t("I'm watching for it.") + " " + how, kind="task", task=task["id"])
             return task
 
     def add_task(self, name, checks, target):
@@ -574,22 +588,22 @@ class Karma:
     def show_proof(self, question):
         tasks = self.state["tasks"]
         if not tasks:
-            self.say("I haven't ticked anything yet.")
+            self.say(t("I haven't ticked anything yet."))
             return
         wanted = files.words(question)
         best = max(reversed(tasks), key=lambda t: len(wanted & files.words(t["name"])))
-        self.say("Here's what I saw. If I got one wrong, tell me and I'll keep looking.", kind="task", task=best["id"], open=True)
+        self.say(t("Here's what I saw. If I got one wrong, tell me and I'll keep looking."), kind="task", task=best["id"], open=True)
 
     def take(self, noticed):
         """The user wants to do something about a loose end. From here on it's a task like any other."""
         found = next((n for n in self.ahead.noticed if n["id"] == noticed), None)
         if not found:
-            raise Problem("That one isn't open any more.")
+            raise Problem(t("That one isn't open any more."))
         self.plan(found["text"], found)
 
     def plan(self, text, found=None):
         """Ask Sarvam 105B what 'done' looks like, then let the user correct it. `found` is the loose end it began as, if any."""
-        with self.at_work("Working out how to tell it's done"):
+        with self.at_work(t("Working out how to tell it's done")):
             return self.make_plan(text, found)
 
     def make_plan(self, text, found):
@@ -603,11 +617,11 @@ class Karma:
             if plan.get("about_karma"):
                 self.show_help()
             else:
-                self.say('I\'m best with things you need to get done. Tell me one and I\'ll watch for it, or ask "what can you do?"')
+                self.say(t('I\'m best with things you need to get done. Tell me one and I\'ll watch for it, or ask "what can you do?"'))
             return
         paths = [path for root in self.roots() for path in self.walk(root).files]
         options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, paths)]
-        options.append({"path": "*", "label": "Anywhere I can look"})
+        options.append({"path": "*", "label": t("Anywhere I can look")})
         options += [{"path": f"@{name}", "label": self.apps.all[name].name} for name in connected if name in PLACES]
         first = {"files": options[0]["path"], "anywhere": "*"}.get(plan.get("place", "files"), f"@{plan.get('place')}")
         if found and found["path"] in [o["path"] for o in options]:
@@ -616,19 +630,19 @@ class Karma:
             first = found["path"]
             options.append({"path": first, "label": self.label(first)})
         options.sort(key=lambda o: o["path"] != first)  # the likeliest place first
-        self.say("Here's what I'll look for. I'll tick it myself once I find proof of all of these.", kind="draft",
+        self.say(t("Here's what I'll look for. I'll tick it myself once I find proof of all of these."), kind="draft",
                  name=str(plan.get("name") or text).strip()[:80], checks=checks or [""], options=options, asked=text, due=found["due"] if found else deadline(text), noticed=found and found["id"])
 
     def confirm(self, message_id, name, checks, target, due=None):
         checks = [c.strip()[:120] for c in checks if c.strip()][:8]
         if not checks:
-            raise Problem("Add at least one check, so I know what to look for.")
+            raise Problem(t("Add at least one check, so I know what to look for."))
         if target != "*" and not self.root_of(target) and target.removeprefix("@") not in self.apps.on():
-            raise Problem("I'm not allowed to look there.")
+            raise Problem(t("I'm not allowed to look there."))
         with self.lock:
             draft = next((m for m in self.state["messages"] if m["id"] == message_id and m.get("kind") == "draft"), None)
             if not draft:
-                raise Problem("That task was already added or dropped.")
+                raise Problem(t("That task was already added or dropped."))
             task = self.add_task(name.strip()[:80] or draft["name"], [self.new_check(c) for c in checks], target)
             if name.strip() in ("", draft["name"]):  # their own words say more than the short name. A name they changed says more still
                 task["asked"] = draft.get("asked", "")
@@ -636,7 +650,7 @@ class Karma:
             draft.update(kind="task", text="", task=task["id"])
             self.ahead.hush(draft.get("noticed"))
             self.log("watch", task["name"], task)
-            self.say("I'm watching for it. You don't need to tell me when you're done." + (f" It's due {due_label(task['due'])}, and I'll remind you before then." if task["due"] and task["reminded"] < 2 else ""))
+            self.say(t("I'm watching for it. You don't need to tell me when you're done.") + (" " + t("It's due {when}, and I'll remind you before then.", when=due_label(task["due"])) if task["due"] and task["reminded"] < 2 else ""))
 
     def set_due(self, task, due):
         """`due` is a time, or 0 for none. What's already close needs no reminder: the user just typed it."""
@@ -648,13 +662,13 @@ class Karma:
         with self.lock:
             draft = next((m for m in self.state["messages"] if m["id"] == message_id and m.get("kind") == "draft"), None)
             if not draft:
-                raise Problem("That task was already added or dropped.")
+                raise Problem(t("That task was already added or dropped."))
             checks = [str(c).strip()[:120] for c in (draft["checks"] if checks is None else checks) if str(c).strip()][:8]
             if not checks:
-                raise Problem("Add at least one check, so I know what to look for.")
+                raise Problem(t("Add at least one check, so I know what to look for."))
             options = sorted(draft["options"], key=lambda o: o["path"] != target)  # the chosen place first
             self.state["messages"].remove(draft)
-            self.say("Here's what I'll look for now.", kind="draft", name=(str(name or "").strip() or draft["name"])[:80], checks=checks, options=options, asked=draft.get("asked", ""),
+            self.say(t("Here's what I'll look for now."), kind="draft", name=(str(name or "").strip() or draft["name"])[:80], checks=checks, options=options, asked=draft.get("asked", ""),
                      due=draft.get("due", 0), noticed=draft.get("noticed"))
 
     def drop(self, message_id):
@@ -663,7 +677,7 @@ class Karma:
                 if message["id"] == message_id:
                     self.ahead.hush(message.get("noticed"))
             self.state["messages"] = [m for m in self.state["messages"] if m["id"] != message_id]
-            self.say("Okay, I won't track that.")
+            self.say(t("Okay, I won't track that."))
 
     def new_check(self, text):
         return {"id": self.store.new_id(), "text": text, "met": False, "proof": "", "by": ""}
@@ -672,9 +686,9 @@ class Karma:
         """Show the file a task is about in its usual app."""
         path = self.task(task_id)["target"]
         if not self.root_of(path) or not files.opens(path):
-            raise Problem("I can't open that one for you.")
+            raise Problem(t("I can't open that one for you."))
         if not files.show(path):
-            raise Problem(f"I couldn't open {os.path.basename(path)}.")
+            raise Problem(t("I couldn't open {name}.", name=os.path.basename(path)))
 
     def edit_checks(self, task_id, checks, due=None):
         with self.lock:
@@ -688,7 +702,7 @@ class Karma:
                 check = old.get(item.get("id"))
                 kept.append(check if check and check["text"] == text else self.new_check(text))
             if not kept:
-                raise Problem("A task needs at least one check.")
+                raise Problem(t("A task needs at least one check."))
             task["checks"], task["judged"] = kept, ""
             if due is not None:
                 self.set_due(task, due)
@@ -699,16 +713,16 @@ class Karma:
             check = self.check(self.task(task_id), check_id)
             check["met"] = not check["met"]
             check["by"] = "you"
-            check["proof"] = "You marked this done" if check["met"] else "You said this isn't done. I'll ask before I tick it again."
+            check["proof"] = t("You marked this done") if check["met"] else t("You said this isn't done. I'll ask before I tick it again.")
             check["doubted"] = not check["met"]
-            self.close_question(check_id, "Yes, it's done" if check["met"] else "Not yet")
+            self.close_question(check_id, t("Yes, it's done") if check["met"] else t("Not yet"))
 
     def mark(self, check_id, done):
         """The user says a check is done, or isn't. Unlike flip, saying it twice changes nothing."""
         with self.lock:
             task = next((t for t in self.state["tasks"] for c in t["checks"] if c["id"] == check_id), None)
             if not task:
-                raise Problem("That check is no longer there.")
+                raise Problem(t("That check is no longer there."))
             asked = self.question_about(check_id)
             if asked:
                 self.answer(asked["id"], done)
@@ -721,12 +735,12 @@ class Karma:
         with self.lock:
             for message in self.state["messages"]:
                 if message["id"] == message_id and message.get("kind") == "ask":
-                    message["answer"] = "Yes, it's done" if yes else "Not yet"
+                    message["answer"] = t("Yes, it's done") if yes else t("Not yet")
                     if yes:
                         task = self.task(message["task"])
                         check = self.check(task, message["check"])
                         draft = self.state["suggestions"].get(message.get("draft"))
-                        check.update(met=True, by="you", proof=("You approved my draft, " if draft else "You confirmed it, ") + clock())
+                        check.update(met=True, by="you", proof=t("You approved my draft, {time}" if draft else "You confirmed it, {time}", time=clock()))
                         if draft:
                             draft["approved"] = True
                         self.celebrate(task)
@@ -759,7 +773,7 @@ class Karma:
             told = self.state.setdefault("told_full", [])
             if seen.full and root not in told:
                 told.append(root)
-                self.say(f"{files.nice(root)} holds more than {files.MAX_FILES:,} files, so I can't follow the ones deepest inside it. If you work on those, add their folder too.", kind="places")
+                self.say(t("{folder} holds more than {most} files, so I can't follow the ones deepest inside it. If you work on those, add their folder too.", folder=files.nice(root), most=f"{files.MAX_FILES:,}"), kind="places")
                 self.touch()
         return seen
 
@@ -897,7 +911,7 @@ class Karma:
             source = None if old else origin(path, now[path], text)
             if source:
                 old = before[source]
-                moved = f"{'Renamed' if source in gone else 'Copied'} from {self.label(source)}"
+                moved = t("Renamed from {name}" if source in gone else "Copied from {name}", name=self.label(source))
                 gone.discard(source)
                 show(name, at, f"{name}: {moved}")
                 if text is None or key_of(text) == old[2]:
@@ -920,7 +934,7 @@ class Karma:
             changes.append({"path": path, "name": name, "added": added, "cut": len(cut), "under": under(text), "binary": False, "at": now[path][0] / 1e9})
         for path in sorted(gone):
             show(self.label(path), 0, f"Deleted file: {self.label(path)}")
-            changes.append({"path": path, "name": self.label(path), "added": [], "binary": False, "at": time.time(), "note": "Deleted"})
+            changes.append({"path": path, "name": self.label(path), "added": [], "binary": False, "at": time.time(), "note": t("Deleted")})
         for repo in repos:
             head = task["heads"].get(repo, "")
             made = files.git_head(repo) != head and files.commits_since(repo, head, task["created"])
@@ -959,16 +973,16 @@ class Karma:
         if best.get("note"):
             return f"{best['name']}: {best['note'][0].lower() + best['note'][1:]}, {clock(best['at'])}"
         if best["binary"]:
-            return f"{best['name']} saved, {clock(best['at'])}"
+            return t("{name} saved, {time}", name=best["name"], time=clock(best["at"]))
         if not best["added"]:
-            return f"{plural(best['cut'], 'line')} taken out of {best['name']}, {clock(best['at'])}"
+            return plural(best["cut"], "1 line taken out of {name}, {time}", "{n} lines taken out of {name}, {time}", name=best["name"], time=clock(best["at"]))
 
         def fits(line):  # a line under a heading such as Conclusion is about that, even when it never says so
             return len(wanted & files.words(f"{line} {best['under'].get(line, '')}")), not HEADING.match(line)
 
         line = max(best["added"], key=fits)
         quote = f': "{line[:70]}"' if fits(line)[0] or len(best["added"]) == 1 else ""
-        return f"{plural(len(best['added']), 'new line')} in {best['name']}, {clock(best['at'])}{quote}"
+        return plural(len(best["added"]), "1 new line in {name}, {time}", "{n} new lines in {name}, {time}", name=best["name"], time=clock(best["at"])) + quote
 
     def look(self):
         """One pass over the disk. Judges tasks whose files changed and then went quiet."""
@@ -1013,10 +1027,10 @@ class Karma:
         judged = {}
         if ask:
             lines, counts = sum(len(c["added"]) for c in changes if not c.get("app")), Counter(c["app"] for c in changes if c.get("app"))
-            what = [plural(lines, "changed line")] * bool(lines) + [f"{plural(n, 'thing')} you did in {self.apps.all[name].name}" for name, n in counts.items()]
+            what = [plural(lines, "1 changed line", "{n} changed lines")] * bool(lines) + [plural(n, "1 thing you did in {name}", "{n} things you did in {name}", name=self.apps.all[name].name) for name, n in counts.items()]
             asked, checks = task.get("asked") or task["name"], [c["text"] for c in ask]
-            self.store.log_sent("Prism", listed(what or [plural(len(changes), "changed file name")]), f'To check "{task["name"]}"', judge.redact(f"Asked for: {asked}\nChecks: {'; '.join(checks)}\n\n{evidence}"))
-            with self.at_work(f"Checking {changes[0]['name']}"):
+            self.store.log_sent("Prism", listed(what or [plural(len(changes), "1 changed file name", "{n} changed file names")]), t('To check "{name}"', name=task["name"]), judge.redact(f"Asked for: {asked}\nChecks: {'; '.join(checks)}\n\n{evidence}"))
+            with self.at_work(t("Checking {name}", name=changes[0]["name"])):
                 judged = {c["id"]: r for c, r in zip(ask, judge.judge(asked, evidence, checks))}
         sure = {c["id"]: {"probability": 1.0, "action": "tick"} for c in unmet if c.get("item") in settled}
         results = [judged.get(c["id"]) or sure.get(c["id"]) or {"probability": 0.0, "action": "watch"} for c in unmet]
@@ -1033,23 +1047,23 @@ class Karma:
                 if action == "tick":
                     seen = settled.get(check.get("item"))
                     check.update(met=True, by="karma", proof=f"{self.apps.all[seen['app']].name}: {seen['text'][0].lower()}{seen['text'][1:]}, {clock(seen['at'])}" if seen else self.proof(check, changes))
-                    self.close_question(check["id"], "I've seen it since")
+                    self.close_question(check["id"], t("I've seen it since"))
                     ticked.append(check)
                 elif action == "ask" and self.may_ask(check):
-                    saw = "something new" if changes[0].get("app") else "changes"
-                    self.say(f'I saw {saw} in {changes[0]["name"]}, but I\'m not sure. Is "{check["text"]}" done?', kind="ask", task=task["id"], check=check["id"],
+                    new, name = changes[0].get("app"), changes[0]["name"]
+                    self.say(t('I saw something new in {name}, but I\'m not sure. Is "{check}" done?' if new else 'I saw changes in {name}, but I\'m not sure. Is "{check}" done?', name=name, check=check["text"]), kind="ask", task=task["id"], check=check["id"],
                              seen=self.proof(check, changes), **self.advice(check, result))
                     self.log("ask", check["text"], task)
-                    news = (f'Is "{check["text"]}" done?', f'I saw {saw} for "{task["name"]}", but I\'m not sure. Open Karma to answer.', True)
+                    news = (t('Is "{check}" done?', check=check["text"]), t('I saw something new for "{task}", but I\'m not sure. Open Karma to answer.' if new else 'I saw changes for "{task}", but I\'m not sure. Open Karma to answer.', task=task["name"]), True)
             if ticked and self.celebrate(task):
-                news = (f"Finished: {task['name']}", ticked[-1]["proof"])
+                news = (t("Finished: {name}", name=task["name"]), ticked[-1]["proof"])
             elif ticked:
                 names = listed([f'"{c["text"]}"' for c in ticked])
                 left = sum(not c["met"] for c in task["checks"])
                 for check in ticked:
                     self.log("tick", check["text"], task)
-                self.say(f"I ticked {names}. {plural(left, 'check')} left.", kind="task", task=task["id"])
-                news = (f"Ticked: {listed([c['text'] for c in ticked])}", f'{plural(left, "check")} left in "{task["name"]}". {ticked[-1]["proof"]}')
+                self.say(t("I ticked {names}.", names=names) + " " + plural(left, "1 check left.", "{n} checks left."), kind="task", task=task["id"])
+                news = (t("Ticked: {names}", names=listed([c["text"] for c in ticked])), plural(left, '1 check left in "{task}".', '{n} checks left in "{task}".', task=task["name"]) + " " + ticked[-1]["proof"])
         self.touch()
         if news:  # one for each look, and never for something the user just did in the window
             self.tell(*news)
@@ -1058,12 +1072,12 @@ class Karma:
     def advice(check, result):
         """What Karma would answer itself, so the user only has to agree or not."""
         if check.get("doubted"):
-            return {"lean": "", "advice": "You told me earlier that it wasn't, so I'd rather ask."}
+            return {"lean": "", "advice": t("You told me earlier that it wasn't, so I'd rather ask.")}
         if result["probability"] >= judge.TICK_AT:
-            return {"lean": "", "advice": "It looks done, but part of it may still be missing."}
+            return {"lean": "", "advice": t("It looks done, but part of it may still be missing.")}
         if result["probability"] >= LIKELY:
-            return {"lean": "yes", "advice": "I think it is."}
-        return {"lean": "", "advice": "I can't tell either way."}
+            return {"lean": "yes", "advice": t("I think it is.")}
+        return {"lean": "", "advice": t("I can't tell either way.")}
 
     def question_about(self, check_id):
         """The question about this check that still waits for an answer, if any."""
@@ -1086,7 +1100,7 @@ class Karma:
 
     def tell(self, title, text, ask=False):
         """News the user didn't ask for: spoken if they're in live mode, a desktop notification if not."""
-        told = f"{title} {text.removesuffix(' Open Karma to answer.')}" if ask else f"{title}. {text}"
+        told = f"{title} {text}" if ask else f"{title}. {text}"
         if self.live and self.live.news(f'They got some work done, and you noticed. This is the message about it, written to them: "{told}" ' + ("Ask them." if ask else "Tell them, and don't ask anything.")):
             return
         if self.state["notify"]:
@@ -1096,7 +1110,7 @@ class Karma:
         if not all(c["met"] for c in task["checks"]):
             return False
         self.log("finished", task["name"], task)
-        self.say(f'"{task["name"]}" is finished.', kind="finished", task=task["id"])
+        self.say(t('"{name}" is finished.', name=task["name"]), kind="finished", task=task["id"])
         return True
 
     # ---------- doing the next bit ----------
@@ -1120,7 +1134,7 @@ class Karma:
             missing[0]["offered"] = True
         if self.writable_target(task):
             try:
-                self.draft(task["id"], missing[0]["id"], "Just one thing" if len(unmet) == 1 else "Next")
+                self.draft(task["id"], missing[0]["id"], t("Just one thing" if len(unmet) == 1 else "Next"))
                 self.touch()  # show and save it now, not whenever something else happens
                 if self.live:
                     self.live.news(f'You wrote a draft for "{missing[0]["text"]}". It is on the screen. Say what it says and ask if you should add it.')
@@ -1139,13 +1153,14 @@ class Karma:
         recent = time.time() - SUGGEST_GAP
         return any(s["status"] in ("open", "added") and s.get("at", 0) > recent and not self.settled(s) for s in self.state["suggestions"].values())
 
-    def draft(self, task_id, check_id, lead="Here's a start"):
+    def draft(self, task_id, check_id, lead=""):
+        lead = lead or t("Here's a start")
         with self.lock:
             task = self.task(task_id)
             check = self.check(task, check_id)
         path = self.writable_target(task)
         if not path:
-            raise Problem("I can only write in text files such as .md, .txt or .tex, and this task doesn't have one yet.")
+            raise Problem(t("I can only write in text files such as .md, .txt or .tex, and this task doesn't have one yet."))
         body, name = files.read_text(path) or "", os.path.basename(path)
         before, now, _, gone = self.compare(task)
         source = path if path in before else self.origins(before, gone)(path, now.get(path, (0, 0)), body)
@@ -1161,14 +1176,14 @@ class Karma:
             "properties": {"text": {"type": "string"}, "after": {"type": "string", "enum": [*headings, ""]}},
         }
         for _ in range(DRAFT_TRIES):
-            self.store.log_sent("Sarvam 105B", f"Headings and changes from {name}", f'To draft "{check["text"]}"', ask)
-            with self.at_work(f"Writing a draft for {name}"):
+            self.store.log_sent("Sarvam 105B", t("Headings and changes from {name}", name=name), t('To draft "{check}"', check=check["text"]), ask)
+            with self.at_work(t("Writing a draft for {name}", name=name)):
                 line = sarvam.write_json(LINE_PROMPT, ask, "line", schema, 500)
             text = tidy(str(line.get("text", "")), ask, body, check["text"])
             if text:
                 break
         else:
-            raise Problem("I couldn't think of a good line for that one.")
+            raise Problem(t("I couldn't think of a good line for that one."))
         with self.lock:
             for old in [k for k, s in self.state["suggestions"].items() if s["check"] == check_id and s["status"] == "open"]:
                 del self.state["suggestions"][old]  # a newer draft takes its place
@@ -1178,12 +1193,12 @@ class Karma:
             self.state["suggestions"][sid] = {"task": task_id, "check": check_id, "path": path, "name": self.label(path), "text": text, "drafted": text,
                                               "after": after if after in headings else "", "status": "open", "at": time.time()}
             self.log("draft", check["text"], task)
-            self.say(f'{lead}: "{check["text"]}" isn\'t done yet. I wrote this for {self.label(path)}:', kind="suggestion", suggestion=sid)
+            self.say(f"{lead}: " + t('"{check}" isn\'t done yet. I wrote this for {name}:', check=check["text"], name=self.label(path)), kind="suggestion", suggestion=sid)
 
     def suggestion(self, sid):
         found = self.state["suggestions"].get(sid)
         if not found:
-            raise Problem("That suggestion is gone.")
+            raise Problem(t("That suggestion is gone."))
         return found
 
     def redraft(self, sid, text):
@@ -1191,9 +1206,9 @@ class Karma:
         with self.lock:
             item = self.suggestion(sid)
             if item["status"] != "open":
-                raise Problem("That one was already handled.")
+                raise Problem(t("That one was already handled."))
             if not text.strip():
-                raise Problem("There's nothing to add.")
+                raise Problem(t("There's nothing to add."))
             item.update(text=text.strip()[:1500], at=time.time())
 
     def apply(self, sid, text):
@@ -1201,28 +1216,28 @@ class Karma:
             item = self.suggestion(sid)
             path = item["path"]
             if item["status"] != "open":
-                raise Problem("That one was already handled.")
+                raise Problem(t("That one was already handled."))
             if not self.root_of(path) or os.path.islink(path):
-                raise Problem("I'm not allowed to change that file.")
+                raise Problem(t("I'm not allowed to change that file."))
             before = files.read_text(path)
             if before is None:
-                raise Problem("I can't open that file any more.")
+                raise Problem(t("I can't open that file any more."))
             text = text.strip()[:3000]
             if not text:
-                raise Problem("There's nothing to add.")
+                raise Problem(t("There's nothing to add."))
             after = self.insert(before, item["after"], text)
             self.write(path, after)
             item.update(status="added", at=time.time(), text=text, before=before, result=hashlib.sha256(after.encode()).hexdigest())
             self.log("added", item["name"])
             gaps = list(dict.fromkeys(UNFILLED.findall(text)))
             if gaps:
-                self.say(f"Added to {item['name']}. Fill in {listed(gaps)} there, then I'll check it.")
+                self.say(t("Added to {name}.", name=item["name"]) + " " + t("Fill in {gaps} there, then I'll check it.", gaps=listed(gaps)))
             elif text != item.get("drafted") or self.settled(item):
-                self.say(f"Added to {item['name']}." + ("" if self.settled(item) else " I'll tick it once I've checked it."))
+                self.say(t("Added to {name}.", name=item["name"]) + ("" if self.settled(item) else " " + t("I'll tick it once I've checked it.")))
             else:  # nobody should mark their own work
                 check = self.check(self.task(item["task"]), item["check"])
-                self.close_question(check["id"], "Not yet")
-                self.say(f"Added. I wrote that one, so you be the judge. Is \"{check['text']}\" done now?", kind="ask", task=item["task"], check=check["id"], draft=sid)
+                self.close_question(check["id"], t("Not yet"))
+                self.say(t('Added. I wrote that one, so you be the judge. Is "{check}" done now?', check=check["text"]), kind="ask", task=item["task"], check=check["id"], draft=sid)
 
     @staticmethod
     def insert(body, heading, text):
@@ -1255,7 +1270,7 @@ class Karma:
                 os.unlink(temp)
                 raise
         except OSError as error:  # read-only, or open in a program that locks it
-            raise Problem(f"I couldn't save {os.path.basename(path)}. If it's open in another program, close it and try again.") from error
+            raise Problem(t("I couldn't save {name}. If it's open in another program, close it and try again.", name=os.path.basename(path))) from error
 
     def undo(self, sid):
         with self.lock:
@@ -1266,7 +1281,7 @@ class Karma:
             elif item["status"] == "added":
                 current = files.read_text(item["path"])
                 if current is None or hashlib.sha256(current.encode()).hexdigest() != item["result"]:
-                    raise Problem(f"{item['name']} has changed since, so I left it alone. You can remove the line yourself.")
+                    raise Problem(t("{name} has changed since, so I left it alone. You can remove the line yourself.", name=item["name"]))
                 self.write(item["path"], item["before"])
                 for task in self.state["tasks"]:
                     if task["id"] == item["task"]:
@@ -1281,9 +1296,9 @@ class Karma:
         with self.lock:
             item = self.suggestion(sid)
             task = self.task(item["task"])
-            self.check(task, item["check"]).update(met=True, by="you", proof="You told me this is done")
+            self.check(task, item["check"]).update(met=True, by="you", proof=t("You told me this is done"))
             item["status"] = "told"
-            self.say("Okay, I'll take your word for it.")
+            self.say(t("Okay, I'll take your word for it."))
             self.celebrate(task)
 
     # ---------- the loop ----------
@@ -1318,21 +1333,21 @@ class Karma:
                 met = sum(c["met"] for c in t["checks"])
                 days = int((time.time() - t["created"]) // 86400)
                 due, late = t.get("due") or 0, 0 < (t.get("due") or 0) < time.time()
-                when = f"{'was due' if late else 'due'} {due_label(due)}" if due else ""
+                when = i18n.t("was due {when}" if late else "due {when}", when=due_label(due)) if due else ""
                 if met == len(t["checks"]):
-                    status = "Finished"
+                    status = i18n.t("Finished")
                 elif met:
-                    status = f"{met} of {len(t['checks'])} done" + (f", {when}" if when else "")
+                    status = i18n.t("{met} of {all} done", met=met, all=len(t["checks"])) + (f", {when}" if when else "")
                 elif when:
                     status = when[0].upper() + when[1:]
                 else:
-                    status = f"Not started for {plural(days, 'day')}" if days >= 2 else "Watching"
+                    status = plural(days, "Not started for 1 day", "Not started for {n} days") if days >= 2 else i18n.t("Watching")
                 tasks.append({
                     "id": t["id"], "name": t["name"], "status": status, "met": met,
-                    "where": "Anywhere I can look" if t["target"] == "*" else self.label(t["target"]), "drafts": not t["target"].startswith("@"),
+                    "where": i18n.t("Anywhere I can look") if t["target"] == "*" else self.label(t["target"]), "drafts": not t["target"].startswith("@"),
                     "due": due, "late": late and met < len(t["checks"]), "file": os.path.basename(t["target"]) if self.root_of(t["target"]) and files.opens(t["target"]) else "",
                     "link": next((c["item"].removeprefix("github:") for c in t["checks"] if (c.get("item") or "").startswith("github:https://github.com/")), ""),
-                    "checks": [{"id": c["id"], "text": c["text"], "met": c["met"], "proof": c["proof"] or "Nothing seen yet"} for c in t["checks"]],
+                    "checks": [{"id": c["id"], "text": c["text"], "met": c["met"], "proof": c["proof"] or i18n.t("Nothing seen yet")} for c in t["checks"]],
                 })
             hidden = ("before", "result", "path", "at", "drafted", "approved")
             suggestions = {k: {a: b for a, b in v.items() if a not in hidden} for k, v in self.state["suggestions"].items()}
@@ -1342,7 +1357,7 @@ class Karma:
             removed = self.state.get("removed")
             return {
                 "version": self.version, "key": sarvam.has_key() and not sarvam.rejected, "rejected": sarvam.rejected, "busy": self.busy > 0, "trouble": self.trouble,
-                "started": self.state["started"], "paused": self.state["paused"],
+                "started": self.state["started"], "paused": self.state["paused"], "lang": self.state["lang"], "picked": self.state["lang_picked"], "languages": i18n.LANGUAGES,
                 "folders": [{**f, "label": files.nice(f["path"]), "full": self.full.get(f["path"], False)} for f in self.state["folders"]],
                 "apps": self.apps.view(),
                 "due": [{**d, "when": day(d["at"]) if d["at"] else "", "late": 0 < d["at"] < time.time(), "added": any(c.get("item") == d["item"] for t in self.state["tasks"] for c in t["checks"])}

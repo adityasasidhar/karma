@@ -49,7 +49,7 @@ python3 -m karma
 
 On Windows, type `py` instead of `python3`.
 
-Karma opens in its own window if you have Chrome, Chromium, Edge or Brave, and in your default browser otherwise. Then it walks you through six short steps, one for each petal of its flower:
+Karma opens in its own window if you have Chrome, Chromium, Edge or Brave, and in your default browser otherwise. It first asks your main language: English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil or Telugu. The screen and Karma's own messages are in that language, and you can change it in Settings. Then it walks you through six short steps, one for each petal of its flower:
 
 <img src="docs/start.png" alt="Setting up Karma: a flower with three of its six petals lit, and the plugins to connect beside it">
 
@@ -285,7 +285,9 @@ evals/          checks against the real models
 - It can write in `.md`, `.markdown`, `.txt`, `.tex` and `.rst` files.
 - Without GitHub connected it sees local commits, not pull requests or test results.
 - Karma looks at Gmail and GitHub about once a minute and at Moodle every five, so a tick can take that long. While no task needs an app, it looks there every half hour.
-- Deadlines and promises are only recognised in English. A task you dictate in another language is translated first, so its deadline counts too.
+- The translations were written by an AI and have not been checked by native speakers.
+- In the ten Indian languages, the questions under [Things you can ask](#things-you-can-ask) and due dates are recognised from a fixed list of wordings. A question put another way goes to Sarvam, and a date put another way is missed. "कल" and its like are read as tomorrow.
+- Promises in your email and notes are only recognised in English.
 - Canvas, Classroom, Drive, GitLab, Todoist, Notion and Kaggle have been tested against stand-ins, not yet with real accounts.
 - LeetCode has no official API, so it could stop working.
 - With a Google or Notion document, any edit puts the whole document up for judging, so a small fix to a finished essay can tick "write the essay".

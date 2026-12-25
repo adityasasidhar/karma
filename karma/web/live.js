@@ -1,5 +1,5 @@
 // Live mode: the screen, the microphone and the speaker. karma/live.py decides who speaks when.
-import { ICONS, PETAL, S, after, build, depends, flip, h, icon, micTrouble, notice, pill, replace } from "/app.js";
+import { ICONS, PETAL, S, after, build, depends, flip, h, icon, micTrouble, notice, pill, replace, t } from "/app.js";
 
 const $ = (id) => document.getElementById(id);
 const box = $("live");
@@ -134,13 +134,13 @@ class Conversation {
       source.connect(worklet).connect(this.input.destination); // it plays nothing, but unconnected nodes may not run
       worklet.port.onmessage = (e) => { if (this.mic) this.send(e.data); };
     } catch {
-      return this.end("Live mode doesn't work in this browser. Try Chrome or Edge.");
+      return this.end(t("Live mode doesn't work in this browser. Try Chrome or Edge."));
     }
-    this.stream.getTracks()[0].onended = () => this.end("The microphone was unplugged or blocked.");
+    this.stream.getTracks()[0].onended = () => this.end(t("The microphone was unplugged or blocked."));
     this.socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/live`);
     this.socket.binaryType = "arraybuffer";
     this.socket.onmessage = (e) => (typeof e.data === "string" ? this.on(JSON.parse(e.data)) : this.hear(e.data));
-    this.socket.onclose = () => this.end(this.over ? "" : "Live mode stopped. Karma may not be running.");
+    this.socket.onclose = () => this.end(this.over ? "" : t("Live mode stopped. Karma may not be running."));
   }
 
   send(message) {
@@ -212,7 +212,7 @@ class Conversation {
 
   draw() {
     this.petals = [...Array(6)].map(() => h("path", { d: PETAL, "stroke-linejoin": "round" }));
-    this.flower = h("button", { type: "button", id: "live-flower", "aria-label": "Stop Karma speaking", onclick: () => this.send({ type: "cut" }) },
+    this.flower = h("button", { type: "button", id: "live-flower", "aria-label": t("Stop Karma speaking"), onclick: () => this.send({ type: "cut" }) },
       h("svg", { viewBox: "0 0 200 200", "aria-hidden": "true" }, this.petals));
     this.label = h("span", { role: "status" });
     this.you = h("p", { class: "you" });
@@ -224,20 +224,20 @@ class Conversation {
     this.micButton.onpointerdown = (e) => { if (this.voice.hold) { this.micButton.setPointerCapture(e.pointerId); this.hold(true); } };
     this.micButton.onpointerup = this.micButton.onpointercancel = () => { if (this.voice.hold) this.hold(false); };
     this.settings = h("div", { id: "live-settings", hidden: true });
-    this.gear = h("button", { type: "button", class: "icon", "aria-label": "Voice settings", "aria-expanded": "false", onclick: () => this.toggleSettings() }, icon(ICONS.sliders, 22, { "stroke-width": 1.8 }));
+    this.gear = h("button", { type: "button", class: "icon", "aria-label": t("Voice settings"), "aria-expanded": "false", onclick: () => this.toggleSettings() }, icon(ICONS.sliders, 22, { "stroke-width": 1.8 }));
     box.replaceChildren(
       h("header", {}, this.gear, this.label, h("span", {})),
       this.settings,
       h("div", { id: "live-stage" }, this.flower, this.talk, this.place),
-      h("footer", {}, this.micButton, h("button", { type: "button", id: "live-end", "aria-label": "End live mode", onclick: () => this.end() }, icon(ICONS.cross, 22, { "stroke-width": 2.4 }))));
+      h("footer", {}, this.micButton, h("button", { type: "button", id: "live-end", "aria-label": t("End live mode"), onclick: () => this.end() }, icon(ICONS.cross, 22, { "stroke-width": 2.4 }))));
     this.drawMic();
   }
   drawMic() {
     const hold = this.voice.hold;
-    this.micButton.replaceChildren(icon(this.mic || hold ? ICONS.mic : ICONS.mute, 24, { "stroke-width": 1.9 }), ...(hold ? [h("span", {}, this.mic ? "Let go when you're done" : "Hold to talk")] : []));
+    this.micButton.replaceChildren(icon(this.mic || hold ? ICONS.mic : ICONS.mute, 24, { "stroke-width": 1.9 }), ...(hold ? [h("span", {}, this.mic ? t("Let go when you're done") : t("Hold to talk"))] : []));
     this.micButton.classList.toggle("off", !this.mic && !hold);
     this.micButton.classList.toggle("held", !!hold && this.mic);
-    this.micButton.setAttribute("aria-label", hold ? "Hold to talk" : this.mic ? "Turn the mic off" : "Turn the mic on");
+    this.micButton.setAttribute("aria-label", hold ? t("Hold to talk") : this.mic ? t("Turn the mic off") : t("Turn the mic on"));
     this.micButton.setAttribute("aria-pressed", String(this.mic));
   }
   hold(on) {
@@ -248,7 +248,7 @@ class Conversation {
   set(state) {
     if (state === this.state && this.label.textContent) return;
     this.state = state;
-    this.label.textContent = { connecting: "Connecting", listening: "Listening", thinking: "Thinking", speaking: "Speaking", off: this.voice.hold ? "Hold to talk" : "Mic off" }[state];
+    this.label.textContent = t({ connecting: "Connecting", listening: "Listening", thinking: "Thinking", speaking: "Speaking", off: this.voice.hold ? "Hold to talk" : "Mic off" }[state]);
     box.dataset.state = state;
     this.flower.disabled = state !== "speaking";
   }
@@ -301,17 +301,17 @@ class Conversation {
     if (!this.choices) return;
     const { voices, languages, speeds } = this.choices;
     const change = (what) => { Object.assign(this.voice, what); this.send({ type: "voice", ...what }); this.drawSettings(); };
-    const pick = (label, key, all) => h("div", { role: "group", "aria-label": label }, h("h2", {}, label),
-      h("div", { class: "row" }, all.map(([value, text]) => pill(text, () => change({ [key]: value }), this.voice[key] === value, { "aria-pressed": String(this.voice[key] === value) }))));
-    const language = h("select", { class: "field", onchange: (e) => change({ language: e.target.value }) }, Object.entries(languages).map(([value, text]) => h("option", { value }, text)));
+    const pick = (label, key, all) => h("div", { role: "group", "aria-label": t(label) }, h("h2", {}, t(label)),
+      h("div", { class: "row" }, all.map(([value, text]) => pill(t(text), () => change({ [key]: value }), this.voice[key] === value, { "aria-pressed": String(this.voice[key] === value) }))));
+    const language = h("select", { class: "field", onchange: (e) => change({ language: e.target.value }) }, Object.entries(languages).map(([value, text]) => h("option", { value }, value === "auto" ? t(text) : text)));
     language.value = this.voice.language;
-    const hold = flip("Hold a button to talk", this.voice.hold, (e) => { change({ hold: e.target.checked }); this.listen(!e.target.checked, true); });
+    const hold = flip(t("Hold a button to talk"), this.voice.hold, (e) => { change({ hold: e.target.checked }); this.listen(!e.target.checked, true); });
     this.settings.replaceChildren(h("div", { class: "card pad" },
       pick("Voice", "name", Object.entries(voices)),
       pick("Speed", "speed", speeds.map((s) => [s, s[0].toUpperCase() + s.slice(1)])),
-      h("label", { class: "stack" }, h("h2", {}, "You speak"), language),
-      h("label", { class: "pick" }, h("span", {}, "Hold a button to talk", h("span", { class: "mut" }, "For noisy places")), hold),
-      h("div", { class: "row" }, pill("Done", () => { this.toggleSettings(false); this.gear.focus(); }, true))));
+      h("label", { class: "stack" }, h("h2", {}, t("You speak")), language),
+      h("label", { class: "pick" }, h("span", {}, t("Hold a button to talk"), h("span", { class: "mut" }, t("For noisy places"))), hold),
+      h("div", { class: "row" }, pill(t("Done"), () => { this.toggleSettings(false); this.gear.focus(); }, true))));
   }
 
   /** One frame: petals follow whoever is speaking, and light up one after another while Karma thinks. */

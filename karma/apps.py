@@ -22,6 +22,7 @@ from email.header import decode_header, make_header
 from urllib.parse import urlencode, urlsplit
 
 from . import files
+from .i18n import t
 
 IMAP = "imap.gmail.com"
 GITHUB = "https://api.github.com/graphql"
@@ -79,14 +80,14 @@ def fetch(name, url, data=None, headers=None):
     except urllib.error.HTTPError as error:
         with error:
             if error.code == 401:
-                raise Refused(f"{name} didn't accept that sign-in.") from error
+                raise Refused(t("{name} didn't accept that sign-in.", name=name)) from error
             if error.code in (301, 302, 303, 307, 308):
-                raise Trouble(f"{name} has moved to {flat(error.headers.get('Location'), 120)}. Use that address.") from error
-            raise Trouble(f"{name} answered with error {error.code}.", error.code) from error
+                raise Trouble(t("{name} has moved to {address}. Use that address.", name=name, address=flat(error.headers.get("Location"), 120))) from error
+            raise Trouble(t("{name} answered with error {code}.", name=name, code=error.code), error.code) from error
     except ValueError as error:
-        raise Trouble(f"I couldn't read what {name} answered.") from error
+        raise Trouble(t("I couldn't read what {name} answered.", name=name)) from error
     except OSError as error:  # no network, no such address, or no answer in time
-        raise Trouble(f"I can't reach {name} right now.") from error
+        raise Trouble(t("I can't reach {name} right now.", name=name)) from error
 
 
 def fetch_json(name, url, data=None, headers=None):
@@ -94,7 +95,7 @@ def fetch_json(name, url, data=None, headers=None):
     try:
         return json.loads(raw)
     except ValueError as error:
-        raise Trouble(f"I couldn't read what {name} answered.") from error
+        raise Trouble(t("I couldn't read what {name} answered.", name=name)) from error
 
 
 def seconds(stamp):
@@ -111,9 +112,9 @@ def site_of(text, app="Moodle", example="moodle.yourcollege.edu", secret="passwo
     text = text.strip()
     url = urlsplit(text if "://" in text else f"https://{text}")
     if not url.hostname or not re.fullmatch(r"[\w.-]+", url.hostname) or ("." not in url.hostname and url.hostname not in LOCAL):
-        raise Trouble(f"Type your {app} site's address, such as {example}.")
+        raise Trouble(t("Type your {app} site's address, such as {example}.", app=app, example=example))
     if url.scheme != "https" and url.hostname not in LOCAL:
-        raise Trouble(f"That address starts with http, so your {secret} could be read on the way. Try it with https.")
+        raise Trouble(t("That address starts with http, so your {secret} could be read on the way. Try it with https.", secret=t(secret)))
     path = re.sub(r"/(login|my|course|courses|user|users|mod|grade|calendar|message|profile|dashboard|index\.php|\?).*$", "", url.path).rstrip("/")
     return f"{url.scheme}://{url.netloc.rpartition('@')[2]}{path}"
 
@@ -172,9 +173,9 @@ class Gmail(App):
     def connect(self, given):
         address, password = str(given.get("address", "")).strip(), re.sub(r"\s", "", str(given.get("password", "")))
         if not re.fullmatch(r"[^\s@\"\\]+@[^\s@\"\\]+\.[^\s@\"\\]+", address):
-            raise Trouble("Type your whole Gmail address.")
+            raise Trouble(t("Type your whole Gmail address."))
         if not re.fullmatch(r"[A-Za-z]{16}", password):
-            raise Trouble("An app password has 16 letters. Your normal password won't work here, so please don't type it.")
+            raise Trouble(t("An app password has 16 letters. Your normal password won't work here, so please don't type it."))
         key = {"address": address, "password": password}
         self.open(key)
         return address, key
@@ -189,15 +190,15 @@ class Gmail(App):
                 raise
             except imaplib.IMAP4.error as error:
                 box.shutdown()
-                raise Refused("Gmail didn't accept that address and app password.") from error
+                raise Refused(t("Gmail didn't accept that address and app password.")) from error
             sent = '"[Gmail]/Sent Mail"'
             for line in box.list()[1]:  # it has another name in every language
                 found = re.search(rb'\\Sent\b[^)]*\) "[^"]*" (.+)$', line if isinstance(line, bytes) else b"")
                 sent = found[1].decode("ascii", "replace") if found else sent
             if box.select(sent, readonly=True)[0] != "OK":
-                raise Trouble("I can't find your Sent folder in Gmail.")
+                raise Trouble(t("I can't find your Sent folder in Gmail."))
         except (OSError, imaplib.IMAP4.error) as error:
-            raise Trouble("I can't reach Gmail right now.") from error
+            raise Trouble(t("I can't reach Gmail right now.")) from error
         self.box = box
 
     def close(self):
@@ -217,7 +218,7 @@ class Gmail(App):
             except (OSError, imaplib.IMAP4.error) as error:
                 self.close()
                 if fresh:
-                    raise Trouble("I can't reach Gmail right now.") from error
+                    raise Trouble(t("I can't reach Gmail right now.")) from error
 
     def ask(self, *command):
         status, answer = self.box.uid(*command)
@@ -299,7 +300,7 @@ class GitHub(App):
         else:
             key = {"token": str(given.get("token", "")).strip()}
             if not re.fullmatch(r"(github_pat|ghp|gho)_\w{20,255}", key["token"]):
-                raise Trouble("That doesn't look like a GitHub token. It starts with github_pat_ or ghp_.")
+                raise Trouble(t("That doesn't look like a GitHub token. It starts with github_pat_ or ghp_."))
         reply = self.query(key, "query { viewer { login } }")
         return reply["viewer"]["login"], key
 
@@ -314,9 +315,9 @@ class GitHub(App):
         try:
             done = subprocess.run(["gh", "auth", "token", "--hostname", "github.com"], capture_output=True, encoding="utf-8", timeout=15, creationflags=files.NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise Trouble("I couldn't run gh, GitHub's command.") from error
+            raise Trouble(t("I couldn't run gh, GitHub's command.")) from error
         if done.returncode or not done.stdout.strip():
-            raise Refused("GitHub's gh command isn't signed in. Run gh auth login in a terminal, or use a token.")
+            raise Refused(t("GitHub's gh command isn't signed in. Run gh auth login in a terminal, or use a token."))
         return done.stdout.strip()
 
     def query(self, key, query, **variables):
@@ -324,7 +325,7 @@ class GitHub(App):
         reply = fetch_json(self.name, GITHUB, body, {"Authorization": f"Bearer {self.token(key)}", "Content-Type": "application/json"})
         data = reply.get("data")
         if not data or not data.get("viewer"):  # with only some errors, the rest of the answer is still good
-            raise Trouble("GitHub couldn't answer that. " + flat(next((e.get("message") for e in reply.get("errors") or []), "")))
+            raise Trouble(t("GitHub couldn't answer that.") + " " + flat(next((e.get("message") for e in reply.get("errors") or []), "")))
         return data
 
     def look(self, key, since, known, wanted):
@@ -379,11 +380,11 @@ class Moodle(App):
     def connect(self, given):
         site, user, password = site_of(str(given.get("site", ""))), str(given.get("user", "")).strip(), str(given.get("password", ""))
         if not user or not password:
-            raise Trouble("Type your Moodle username and password.")
+            raise Trouble(t("Type your Moodle username and password."))
         # This is how Moodle's own app signs in. The password is swapped for a key here, and isn't kept.
         reply = fetch_json(self.name, f"{site}/login/token.php", urlencode({"username": user, "password": password, "service": "moodle_mobile_app"}).encode())
         if not isinstance(reply, dict) or not reply.get("token"):
-            raise Trouble(f"Moodle said: {flat((reply or {}).get('error') if isinstance(reply, dict) else '') or 'no'}")
+            raise Trouble(t("Moodle said: {words}", words=flat((reply or {}).get("error") if isinstance(reply, dict) else "") or "no"))
         key = {"site": site, "token": reply["token"]}
         me = self.call(key, "core_webservice_get_site_info")
         key["user"] = me["userid"]
@@ -394,8 +395,8 @@ class Moodle(App):
         reply = fetch_json(self.name, f"{key['site']}/webservice/rest/server.php", body)
         if isinstance(reply, dict) and reply.get("exception"):
             if reply.get("errorcode") == "invalidtoken":  # keys run out after a while, usually twelve weeks
-                raise Refused("Moodle signed me out.")
-            raise Trouble(f"Moodle said: {flat(reply.get('message'))}")
+                raise Refused(t("Moodle signed me out."))
+            raise Trouble(t("Moodle said: {words}", words=flat(reply.get("message"))))
         return reply
 
     def look(self, key, since, known, wanted):
@@ -466,7 +467,7 @@ class Apps:
 
     def find(self, name):
         if name not in self.all:
-            raise Trouble("I can't connect to that.")
+            raise Trouble(t("I can't connect to that."))
         return self.all[name]
 
     def on(self):
@@ -521,7 +522,7 @@ class Apps:
                 mine["refused"] = isinstance(error, Refused)
             except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:  # an answer in a shape nobody expected
                 print(f"karma {name}: {type(error).__name__}: {error}")
-                events, due, trouble = [], mine["due"], f"I couldn't read what {app.name} answered."
+                events, due, trouble = [], mine["due"], t("I couldn't read what {name} answered.", name=app.name)
                 self.slow[name] += 1
             with self.karma.lock:
                 first = min([t["created"] for t in self.karma.unfinished()] + [recent])

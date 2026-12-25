@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from .apps import App, Refused, Trouble, fetch, fetch_json, flat, happened, seconds, utc, waits
+from .i18n import t
 
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN = "https://oauth2.googleapis.com/token"
@@ -46,12 +47,12 @@ def wait_for_code(send_to):
     with HTTPServer(("127.0.0.1", 0), Back) as server:
         here = f"http://127.0.0.1:{server.server_port}"
         if not webbrowser.open(send_to(here, state)):
-            raise Trouble("I couldn't open your browser to sign in.")
+            raise Trouble(t("I couldn't open your browser to sign in."))
         server.timeout, end = 1, time.monotonic() + PATIENCE
         while not got and time.monotonic() < end:
             server.handle_request()
     if not got.get("code"):
-        raise Trouble("Google sign-in didn't finish. Try connecting again.")
+        raise Trouble(t("Google sign-in didn't finish. Try connecting again."))
     return got["code"], here
 
 
@@ -75,7 +76,7 @@ class Google(App):
     def connect(self, given):
         client, secret = str(given.get("client", "")).strip(), str(given.get("secret", "")).strip()
         if not re.fullmatch(r"[\w-]+\.apps\.googleusercontent\.com", client) or not secret:
-            raise Trouble("Paste both the client ID, which ends in .apps.googleusercontent.com, and the client secret.")
+            raise Trouble(t("Paste both the client ID, which ends in .apps.googleusercontent.com, and the client secret."))
         check = secrets.token_urlsafe(48)
         hashed = base64.urlsafe_b64encode(hashlib.sha256(check.encode()).digest()).rstrip(b"=").decode()
         code, here = wait_for_code(lambda here, state: f"{AUTH}?" + urlencode({
@@ -83,10 +84,10 @@ class Google(App):
             "code_challenge": hashed, "code_challenge_method": "S256", "state": state, "access_type": "offline", "prompt": "consent"}))
         reply = self.token(client_id=client, client_secret=secret, code=code, code_verifier=check, redirect_uri=here, grant_type="authorization_code")
         if not reply.get("refresh_token"):
-            raise Trouble("Google didn't let me stay signed in. Try connecting again.")
+            raise Trouble(t("Google didn't let me stay signed in. Try connecting again."))
         missing = [s for s in self.scopes if s not in reply.get("scope", "").split()]
         if missing:
-            raise Trouble("Tick every box on Google's page, or I can't see what you do there.")
+            raise Trouble(t("Tick every box on Google's page, or I can't see what you do there."))
         key = {"client": client, "secret": secret, "refresh": reply["refresh_token"]}
         self.close()
         return self.who(key), key
@@ -96,7 +97,7 @@ class Google(App):
             return fetch_json(self.name, TOKEN, urlencode(given).encode())
         except Trouble as error:
             if error.code == 400:  # the sign-in ran out, or was taken back
-                raise Refused(f"Google signed me out of {self.name}.") from error
+                raise Refused(t("Google signed me out of {name}.", name=self.name)) from error
             raise
 
     def get(self, key, url, raw=False):
@@ -108,7 +109,7 @@ class Google(App):
             return (fetch if raw else fetch_json)(self.name, url, headers={"Authorization": f"Bearer {self.access}"})
         except Trouble as error:
             if error.code == 403:
-                raise Trouble(f"Google said no. Check that the {self.API} is switched on, and that your school allows it.", 403) from error
+                raise Trouble(t("Google said no. Check that the {api} is switched on, and that your school allows it.", api=self.API), 403) from error
             raise
 
 

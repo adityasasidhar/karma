@@ -7,6 +7,7 @@ import time
 from urllib.parse import urlencode
 
 from .apps import App, Trouble, fetch_json, flat, happened, seconds, site_of, utc, waits
+from .i18n import t
 
 TODOIST = "https://api.todoist.com/api/v1"
 NOTION = "https://api.notion.com/v1"
@@ -34,7 +35,7 @@ class GitLab(App):
         site = site_of(str(given.get("site", "")).strip() or "gitlab.com", self.name, "gitlab.yourcollege.edu", "token")
         token = str(given.get("token", "")).strip()
         if not re.fullmatch(r"[\w.-]{20,255}", token):
-            raise Trouble("That doesn't look like a GitLab token.")
+            raise Trouble(t("That doesn't look like a GitLab token."))
         key = {"site": site, "token": token}
         me = self.call(key, "user")
         key["user"] = me["id"]
@@ -81,7 +82,7 @@ class Todoist(App):
     def connect(self, given):
         token = str(given.get("token", "")).strip()
         if not re.fullmatch(r"\w{30,80}", token):
-            raise Trouble("A Todoist token is a long run of letters and numbers.")
+            raise Trouble(t("A Todoist token is a long run of letters and numbers."))
         key = {"token": token}
         me = self.call(key, "user")
         return flat(me.get("full_name") or me.get("email"), 60), key
@@ -143,7 +144,7 @@ class Notion(App):
     def connect(self, given):
         token = str(given.get("token", "")).strip()
         if not re.fullmatch(r"(ntn|secret)_\w{20,200}", token):
-            raise Trouble("A Notion token starts with ntn_ or secret_.")
+            raise Trouble(t("A Notion token starts with ntn_ or secret_."))
         key = {"token": token}
         me = self.call(key, "users/me")
         owner = (me.get("bot") or {}).get("owner") or {}
@@ -202,7 +203,7 @@ class Kaggle(App):
     def connect(self, given):
         token, user = str(given.get("token", "")).strip(), str(given.get("user", "")).strip()
         if not re.fullmatch(r"[\w-]{20,200}", token):
-            raise Trouble("That doesn't look like a Kaggle token.")
+            raise Trouble(t("That doesn't look like a Kaggle token."))
         key = {"token": token, "user": user}
         self.call(key, "ListCompetitions", group="COMPETITION_LIST_TAB_ENTERED")
         return user or "your token", key

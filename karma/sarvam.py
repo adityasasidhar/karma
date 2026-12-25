@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 from . import ws
+from .i18n import t
 
 BASE = os.environ.get("SARVAM_BASE_URL", "https://api.sarvam.ai")
 RETRY_ON = {429, 502, 503}
@@ -44,16 +45,16 @@ def refusal(status, detail=""):
     global rejected
     if status in (401, 403):
         rejected = True
-        return SarvamError("Sarvam didn't accept the API key.")
+        return SarvamError(t("Sarvam didn't accept the API key."))
     if status == 402:
-        return SarvamError("Your Sarvam credits have run out.")
-    return SarvamError(f"Sarvam returned {status}: {detail}" if detail else f"Sarvam returned {status}.")
+        return SarvamError(t("Your Sarvam credits have run out."))
+    return SarvamError(t("Sarvam returned {status}.", status=status) + (f" {detail}" if detail else ""))
 
 
 def _send(path, data, content_type, attempts=3):
     global rejected
     if not has_key():
-        raise SarvamError("No Sarvam API key yet.")
+        raise SarvamError(t("No Sarvam API key yet."))
     headers = {"Content-Type": content_type, "api-subscription-key": os.environ["SARVAM_API_KEY"]}
     for attempt in range(attempts):
         last = attempt == attempts - 1
@@ -67,7 +68,7 @@ def _send(path, data, content_type, attempts=3):
                 raise refusal(error.code, error.read().decode(errors="replace")[:300]) from error
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
             if last:
-                raise SarvamError("I couldn't reach Sarvam.") from error
+                raise SarvamError(t("I couldn't reach Sarvam.")) from error
         time.sleep(2**attempt)
 
 
@@ -102,7 +103,7 @@ def write_json(system, user, name, schema, max_tokens=900):
     try:
         return json.loads(reply["choices"][0]["message"]["content"])
     except (KeyError, IndexError, TypeError, ValueError) as error:
-        raise SarvamError("Sarvam sent an answer I couldn't read.") from error
+        raise SarvamError(t("Sarvam sent an answer I couldn't read.")) from error
 
 
 def listen(audio, content_type):
@@ -124,13 +125,13 @@ def listen(audio, content_type):
 def open_socket(path, **settings):
     """A live connection to one of Sarvam's speech models."""
     if not has_key():
-        raise SarvamError("No Sarvam API key yet.")
+        raise SarvamError(t("No Sarvam API key yet."))
     try:
         return ws.connect("ws" + BASE.removeprefix("http") + path + "?" + urlencode(settings), {"api-subscription-key": os.environ["SARVAM_API_KEY"]})
     except ws.Refused as error:
         raise refusal(error.status) from error
     except OSError as error:
-        raise SarvamError("I couldn't reach Sarvam.") from error
+        raise SarvamError(t("I couldn't reach Sarvam.")) from error
 
 
 class Chat:
@@ -143,7 +144,7 @@ class Chat:
 
     def _ask(self, body):
         if not has_key():
-            raise SarvamError("No Sarvam API key yet.")
+            raise SarvamError(t("No Sarvam API key yet."))
         headers = {"Content-Type": "application/json", "api-subscription-key": os.environ["SARVAM_API_KEY"]}
         for fresh in (self.link is None, True):  # a connection that sat idle may have been closed meanwhile, so try again on a new one
             try:
@@ -158,7 +159,7 @@ class Chat:
                 stopped = self.link is not link  # someone hung up on purpose, so don't ask again
                 self.stop()
                 if fresh or stopped:
-                    raise SarvamError("I couldn't reach Sarvam.") from error
+                    raise SarvamError(t("I couldn't reach Sarvam.")) from error
 
     def stream(self, messages, tools=None):
         """Yields ("text", words) as they come, then ("calls", tool calls) if it wants something done."""
@@ -183,7 +184,7 @@ class Chat:
                     break
                 part = json.loads(line[5:])
                 if "error" in part:
-                    raise SarvamError("Sarvam couldn't finish that answer.")
+                    raise SarvamError(t("Sarvam couldn't finish that answer."))
                 delta = part["choices"][0].get("delta", {}) if part.get("choices") else {}
                 if delta.get("content"):
                     yield "text", delta["content"]
@@ -193,7 +194,7 @@ class Chat:
                     call["function"]["name"] += piece.get("function", {}).get("name") or ""
                     call["function"]["arguments"] += piece.get("function", {}).get("arguments") or ""
         except (OSError, http.client.HTTPException, ValueError, KeyError, AttributeError) as error:
-            raise SarvamError("I lost the connection to Sarvam.") from error
+            raise SarvamError(t("I lost the connection to Sarvam.")) from error
         finally:
             if not whole:
                 self.stop()  # there may be half a reply left in it
