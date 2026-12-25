@@ -22,6 +22,8 @@ STOP_WORDS = set(
 SECRET = re.compile("|".join(fnmatch.translate(pattern) for pattern in SECRET_NAMES))
 JUNCTION = 0xA0000003  # the Windows link that isn't reported as a symlink
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it, every command flashes a console on Windows when Karma runs without one
+
 Walk = namedtuple("Walk", "files repos full")
 
 
@@ -153,7 +155,7 @@ def _git(root, *args):
         done = subprocess.run(
             # These two settings can start other programs, and a repository someone else made could set them.
             ["git", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-C", root, *args],
-            capture_output=True, encoding="utf-8", errors="replace", timeout=10,
+            capture_output=True, encoding="utf-8", errors="replace", timeout=10, creationflags=NO_WINDOW,
         )
     except (OSError, subprocess.TimeoutExpired):
         return ""

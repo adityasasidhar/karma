@@ -365,7 +365,8 @@ function placesCard(m) {
     h("label", { class: "pick line" }, h("span", {}, f.label, f.full && h("span", { class: "mut" }, " Too many files to follow the deepest ones")), h("input", { type: "checkbox", checked: f.on, onchange: () => act("toggle_folder", { path: f.path }) }))),
     S.apps.map((a) => appRow(m, a)),
     S.local && S.notify.able && h("label", { class: "pick line" }, h("span", {}, "Desktop notifications"), h("input", { type: "checkbox", checked: S.notify.on, onchange: () => act("notify") })),
-    S.local && h("div", { class: "row" }, pill("Add a folder", () => { ui.adding = m.id; ui.picked = ui.browse = null; render(); })));
+    S.local && h("div", { class: "row" }, pill("Add a folder", () => { ui.adding = m.id; ui.picked = ui.browse = null; render(); }),
+      pill("Quit Karma", async () => { if ((await act("quit")) || offline) window.close(); })));
 }
 
 function dueCard() {

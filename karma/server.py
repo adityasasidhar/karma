@@ -5,6 +5,8 @@ import json
 import os
 import secrets
 import socket
+import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +21,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".png": "image/png"}
 MAX_BODY = 12_000_000
 PAIR_SECONDS = 600
+PROOF_SECONDS = 60
 
 
 def lan_address():
@@ -28,6 +31,11 @@ def lan_address():
             return probe.getsockname()[0]
         except OSError:
             return None
+
+
+def proof(secret, moment):
+    """Shows that whoever asks can read the secret, without telling it."""
+    return f"{moment}.{hmac.new(secret.encode(), f'open {moment}'.encode(), 'sha256').hexdigest()}"
 
 
 class Access:
@@ -49,12 +57,25 @@ class Access:
     def redeem(self, code):
         return self.codes.pop(code, 0) > time.time()
 
+    def proves(self, given):
+        moment = given.partition(".")[0]
+        return moment.isdecimal() and abs(time.time() - int(moment)) < PROOF_SECONDS and hmac.compare_digest(given.encode(), proof(self.secret, moment).encode())
+
     def allows(self, cookie):
         for part in (cookie or "").split(";"):
             name, _, value = part.strip().partition("=")
             if name == "karma" and hmac.compare_digest(value.encode(), self.secret.encode()):
                 return True
         return False
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"  # on Windows this would let two programs have the same port
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exception(), ConnectionError):  # a browser that hangs up early is nothing to report
+            super().handle_error(request, client_address)
 
 
 def make_server(karma, access, host="127.0.0.1", port=4747):
@@ -154,6 +175,8 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
             origin = self.headers.get("Origin")
             if not self.known_host() or (origin and urlsplit(origin).netloc not in names):
                 return self.refuse(403, "Not allowed")
+            if self.path == "/api/open" and self.is_local() and access.proves(self.headers.get("X-Karma", "")):
+                return self.reply(200, {"code": access.new_code(), "phone": host != "127.0.0.1"})  # Karma was started again: it opens this one instead
             if not access.allows(self.headers.get("Cookie")):
                 return self.refuse(401, "This device isn't paired with Karma yet.")
             size = self.headers.get("Content-Length", "")
@@ -180,7 +203,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
 
         def act(self, do):
             action = do["action"]
-            if action in ("folders", "key", "notify", "connect", "disconnect") and not self.is_local():
+            if action in ("folders", "key", "notify", "connect", "disconnect", "quit") and not self.is_local():
                 raise Problem("Do that on your laptop.")
             if action == "say":
                 karma.hear(str(do["text"]))
@@ -205,6 +228,8 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 karma.track(str(do["item"]))
             elif action == "notify":
                 karma.state["notify"] = not karma.state["notify"]
+            elif action == "quit":
+                threading.Thread(target=server.shutdown, daemon=True).start()  # from another thread, so this answer still goes out
             elif action == "pause":
                 karma.state["paused"] = not karma.state["paused"]
             elif action == "confirm":
@@ -232,8 +257,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
             else:
                 raise Problem("I don't know how to do that.")
 
-    server = ThreadingHTTPServer((host, port), Handler)
-    server.daemon_threads = True
+    server = Server((host, port), Handler)
     return server
 
 

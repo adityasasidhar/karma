@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from email.header import decode_header, make_header
 from urllib.parse import urlencode, urlsplit
 
+from . import files
+
 IMAP = "imap.gmail.com"
 GITHUB = "https://api.github.com/graphql"
 WAIT = 25  # seconds before an app that doesn't answer counts as out of reach
@@ -261,7 +263,7 @@ class GitHub:
         if not key.get("gh"):
             return key["token"]
         try:
-            done = subprocess.run(["gh", "auth", "token", "--hostname", "github.com"], capture_output=True, encoding="utf-8", timeout=15)
+            done = subprocess.run(["gh", "auth", "token", "--hostname", "github.com"], capture_output=True, encoding="utf-8", timeout=15, creationflags=files.NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise Trouble("I couldn't run gh, GitHub's command.") from error
         if done.returncode or not done.stdout.strip():

@@ -17,7 +17,8 @@
   --div: #2b303e; --box: #1b1f2a; --line: #787d93; --pause: rgba(255, 255, 255, .1); --mic: #4a3a26; --done: #17734a; --shadow: none;
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: none; }  /* everything still scrolls, without a bar */
+::-webkit-scrollbar { display: none; }  /* Safari before 18.2 */
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; background: #fff; }
 :root[data-theme="dark"] body, :root[data-theme="dark"] { background: #10131b; }

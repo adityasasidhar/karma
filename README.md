@@ -59,12 +59,27 @@ On Windows, type `py` instead of `python3`.
 
 Karma opens in its own small window if you have Chrome, Chromium, Edge or Brave, and in your default browser otherwise. It asks for your key, then asks which folders it may look in. That's the whole setup.
 
+### Make it a desktop app
+
+```bash
+python3 -m karma --install
+```
+
+This adds Karma to your apps on Linux, macOS or Windows, with its own icon. Open it like any other app. You don't need a terminal again.
+
+- **Closing the window doesn't stop Karma.** It keeps watching, and opening it again brings the window back. There's never more than one copy at work.
+- **To stop it,** tap **Watching** at the top, then **Quit Karma**.
+- **To remove the icon,** run `python3 -m karma --uninstall`. Your tasks stay.
+
+The icon points to the folder Karma is in. If you move that folder, run `--install` again.
+
 ### Options
 
 | Option | What it does |
 |---|---|
+| `--install`, `--uninstall` | Adds Karma's icon to your apps, or takes it away |
 | `--phone` | Also lets a phone on the same Wi-Fi connect |
-| `--port 4747` | Serves on another port |
+| `--port 4800` | Uses that port. Without it, Karma takes 4747 or the next one that's free |
 | `--no-window` | Prints the link without opening a window |
 
 | Environment variable | What it does |
@@ -78,7 +93,7 @@ Karma opens in its own small window if you have Chrome, Chromium, Edge or Brave,
 python3 -m karma --phone
 ```
 
-Open the link it prints for your phone. Each link works once, for 10 minutes. Both devices must be on the same Wi-Fi, **and it should be a network you trust, because that connection isn't encrypted.** Phone browsers only allow the microphone on encrypted pages, so on the phone you type.
+If Karma is already running, quit it first. Open the link it prints for your phone. Each link works once, for 10 minutes. Both devices must be on the same Wi-Fi, **and it should be a network you trust, because that connection isn't encrypted.** Phone browsers only allow the microphone on encrypted pages, so on the phone you type.
 
 ## How it works
 
@@ -217,6 +232,7 @@ karma/
   server.py     the local web server and device pairing
   store.py      one SQLite file that remembers everything
   notify.py     desktop notifications
+  desktop.py    the icon, and only one copy at a time
   web/          the screen, in plain HTML, CSS and JavaScript
 tests/          unit tests and the stand-ins
 evals/          checks against the real models
@@ -236,6 +252,7 @@ evals/          checks against the real models
 - Notifications use what your system already has. On Linux that's `notify-send`, which a few distributions leave out.
 - Live mode works on the laptop only, because phone browsers keep the microphone for encrypted pages. It uses Sarvam credits the whole time the mic is on, so the mic turns itself off after three minutes without a word.
 - Live mode has been tried in Chrome on Linux. If Karma hears itself through your speakers, use headphones or hold-to-talk.
+- Karma doesn't start by itself when you log in. Open it once, and it watches until you quit it or shut down.
 - The laptop must be awake for Karma to notice anything. Tasks sent from a phone meanwhile wait on the phone.
 
 ## Credits
