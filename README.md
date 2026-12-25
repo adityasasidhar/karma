@@ -21,7 +21,7 @@ It watches the folders and apps you choose, notices when the work is finished, t
 
 </div>
 
-<img src="docs/desktop.png" alt="Karma on a computer: the places it looks and what it did lately on the left, what needs you and the list in the middle, and the conversation with a brief on the right">
+<img src="docs/desktop.png" alt="Karma on a computer: the places it looks and what it did lately on the left, what needs you and the list in the middle, and the conversation on the right">
 
 <table>
   <tr>
@@ -60,7 +60,18 @@ python3 -m karma
 
 On Windows, type `py` instead of `python3`.
 
-Karma opens in its own window if you have Chrome, Chromium, Edge or Brave, and in your default browser otherwise. It asks for your key, then asks which folders it may look in. That's the whole setup.
+Karma opens in its own window if you have Chrome, Chromium, Edge or Brave, and in your default browser otherwise. Then it walks you through six short steps, one for each petal of its flower:
+
+<img src="docs/start.png" alt="Setting up Karma: a flower with three of its six petals lit, and the plugins to connect beside it">
+
+1. **Hello.** What Karma does, in one small example.
+2. **Key.** Paste your Sarvam key. Karma checks it right away.
+3. **Folders.** Pick the ones it may look in.
+4. **Plugins.** Connect Gmail, GitHub or Moodle, or skip this for now.
+5. **Your day.** When you want your brief, whether Karma may send notifications, and an icon among your apps.
+6. **First task.** Type one real thing, or start with one Karma found open in your notes.
+
+If you close the window halfway, you carry on where you left off. After that, Karma shows you what to do next until it has ticked something off for you, and then it gets out of the way.
 
 A computer-size window shows the places Karma looks, your whole list with its proof, and the conversation side by side. What needs your answer is always at the top. Just start typing to add a task. Make the window narrow, or open Karma on a phone, and only the conversation stays.
 
@@ -70,10 +81,10 @@ A computer-size window shows the places Karma looks, your whole list with its pr
 python3 -m karma --install
 ```
 
-This adds Karma to your apps on Linux, macOS or Windows, with its own icon. Open it like any other app. You don't need a terminal again.
+This adds Karma to your apps on Linux, macOS or Windows, with its own icon. **Add** beside **Karma's icon in your apps** does the same, during setup or in **Settings**. Open it like any other app. You don't need a terminal again.
 
 - **Closing the window doesn't stop Karma.** It keeps watching, and opening it again brings the window back. There's never more than one copy at work.
-- **To stop it,** click **Quit Karma** at the bottom left. In a narrow window, it's under **Watching** at the top.
+- **To stop it,** click the three dots at the top, then **Quit Karma**.
 - **To remove the icon,** run `python3 -m karma --uninstall`. Your tasks stay.
 
 The icon points to the folder Karma is in. If you move that folder, run `--install` again.
@@ -121,11 +132,11 @@ flowchart TD
 4. **Prism judges each check** against the change and the file as it is now, and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching. Prism is also asked what could be wrong with a tick, such as something still left to do. A doubt turns a tick into a question, and a question into waiting. A desktop notification tells you, even when Karma's window is closed.
 5. **Something missing?** Sarvam 105B drafts it, leaving gaps like `[YOUR DATES]` for facts it doesn't have. Nothing is written to your file until you tap **Add**, or clearly say yes in live mode, and **Undo** puts it back. A line doesn't count until its gaps are filled, and Karma never ticks a check because of words it wrote itself: it asks you, unless you changed them. Suggestions come one at a time.
 
-Got one wrong? Tap **That's wrong**. If you answer a question with **Not yet**, Karma leaves it alone for at least an hour, and then asks again only with a better reason. To add a folder, switch one off or turn off notifications, tap **Watching** at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
+Got one wrong? Tap **That's wrong**. If you answer a question with **Not yet**, Karma leaves it alone for at least an hour, and then asks again only with a better reason. To add a folder, switch one off or turn off notifications, open **Settings** behind the three dots. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
 
 ### Karma speaks first
 
-- **A brief each day.** What you finished, what's due, what needs your answer, and the one thing to start with. It comes at 8:00, or when your laptop wakes up after that. Pick another time under **Daily brief**, or say *"brief me at 9"* or *"no more briefs"*.
+- **A brief each day.** What you finished, what's due, what needs your answer, and the one thing to start with. It comes at 8:00, or when your laptop wakes up after that. Pick another time in **Settings**, or say *"brief me at 9"* or *"no more briefs"*.
 - **Loose ends.** Karma looks for unticked boxes and `TODO`s in notes you changed in the last two weeks, and for promises such as "I'll send the budget tomorrow" in email you sent in the last three days. Tap **Add** to have one watched, or the cross to never see it again.
 - **Deadlines.** Say "by Friday", "before 5 January" or "in two weeks", and the task gets a due date you can change. Karma reminds you a day before and again in the last hours.
 - **News.** A new review request, issue or assignment is mentioned once, when it appears.
@@ -145,8 +156,8 @@ All of this is worked out on your laptop, without a model. Nothing is sent to Sa
 | "What have you done today?" | What Karma ticked, asked and drafted |
 | "Any loose ends?" | What's still open in your notes and email |
 | "What have you sent?" | The latest requests to Sarvam |
-| "Add a folder" | Where it may look |
-| "Connect Gmail" | How to connect an app |
+| "Add a folder" | The folders it may look in |
+| "Connect Gmail" or "Plugins" | How to connect an app |
 | "What's due?" | Assignments, quizzes, issues and reviews that wait for you |
 
 You can also tap the mic and say a task in an Indian language.
@@ -170,9 +181,9 @@ Saying yes is taken seriously. Before Karma writes in a file, deletes a task or 
 
 ### Connect your apps
 
-<img src="docs/connect.png" width="250" align="right" alt="What waits on Moodle and GitHub, each with an Add button">
+<img src="docs/connect.png" width="250" align="right" alt="The Plugins page: Gmail ready to connect, GitHub and Moodle connected and switched on">
 
-Not all work ends up in a file. Say *"connect an app"*, or click **Connect** beside its name on the left. Karma only ever reads from them.
+Not all work ends up in a file. Open **Plugins** on the left or behind the three dots, or say *"connect an app"*. Karma only ever reads from them.
 
 | App | What Karma sees | What you need |
 |---|---|---|
@@ -275,7 +286,7 @@ evals/          checks against the real models
 - Notifications use what your system already has. On Linux that's `notify-send`, which a few distributions leave out.
 - Live mode works on the laptop only, because phone browsers keep the microphone for encrypted pages. It uses Sarvam credits the whole time the mic is on, so the mic turns itself off after three minutes without a word.
 - Live mode has been tried in Chrome on Linux. If Karma hears itself through your speakers, use headphones or hold-to-talk.
-- Karma starts by itself only if you tick **Start when I log in**. Otherwise open it once, and it watches until you quit it or shut down.
+- Karma starts by itself only if you switch on **Start when I log in** in **Settings**. Otherwise open it once, and it watches until you quit it or shut down.
 - The laptop must be awake for Karma to notice anything. Tasks sent from a phone meanwhile wait on the phone.
 
 ## Credits

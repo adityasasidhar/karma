@@ -110,7 +110,7 @@ QUESTIONS = {
              r"show me what you('ve| have)? (sent|shared)\b.*"],
     "places": [r"(add|change|pick|choose|edit|manage|show|remove)( me| a| my| the| your| another| more| new| watched)* folders?",
                r"(where|which folders|what folders) (do|can|may|are) you (look|see|watch|looking|watching)( at| in)?"],
-    "apps": [rf"(connect|link|disconnect|reconnect|add)( to| with| me to| my| your| the| an?)* {APP}( account)?( to (you|karma|this))?", r"(my |the )?(connections|connected apps)",
+    "apps": [rf"(connect|link|disconnect|reconnect|add)( to| with| me to| my| your| the| an?)* {APP}( account)?( to (you|karma|this))?", r"(show me |open )?(my |the |your )?(connections|connected apps|plugins?)",
              rf"can (you|i) connect( to| with| my)* {APP}", r"(which|what) apps (can|do|are) you\b.*"],
     "due": [r"what(s|'s| is| are)( my)? (due|deadlines?|assignments?)( now| today| tomorrow| soon| next| this week)?", "(show me |any |my |upcoming )*(deadlines|assignments|homework|due dates)( due)?( today| tomorrow| soon| this week)?",
             r"(what|which) (assignments|quizzes|homework|deadlines|issues|reviews)( do i have| are| is)?( due| left| pending| waiting)?( for me)?( now| today| tomorrow| soon| this week)?"],
@@ -391,8 +391,18 @@ class Karma:
             self.state["started"] = True
             if first:
                 self.state["briefed"] = time.strftime("%Y-%m-%d")  # the first brief is tomorrow's
+                self.state["guide"] = True
                 self.say("Thanks. I send Sarvam your messages and the files that change in those folders. I skip files that look like secrets and blank out any keys I recognise.")
                 self.say('What do you want to get done first? You can also ask me "what can you do?" or "what have you sent?"', kind="examples")
+
+    def guide(self):
+        """How far someone new has come: "task", "plan", "work" and "tick", or "" once they know their way."""
+        if not self.state["guide"]:
+            return ""
+        checks = [c for t in self.state["tasks"] for c in t["checks"]]
+        if any(c["met"] and c.get("by") != "you" for c in checks):
+            return "tick"
+        return "work" if checks else "plan" if any(m.get("kind") == "draft" for m in self.state["messages"]) else "task"
 
     def toggle_folder(self, path):
         with self.lock:
@@ -436,7 +446,6 @@ class Karma:
                 self.show_list()
             elif asked == "sent":
                 self.show_sent()
-                self.show_places("And this is where I may look:")
             elif asked == "places":
                 self.show_places()
             elif asked == "apps":
@@ -497,7 +506,7 @@ class Karma:
         """What waits for the user in their apps."""
         on = [self.apps.all[name].name for name in self.apps.on() if name != "gmail"]
         if not on:
-            self.show_places("Connect GitHub or Moodle, and I can show you what's waiting there.")
+            self.show_places("Connect GitHub or Moodle, and I can show you what's waiting there.", app="")
             return
         with self.at_work(f"Looking at {listed(on)}"):
             self.apps.look_now()
@@ -1327,6 +1336,6 @@ class Karma:
                 "removed": removed["task"]["name"] if removed else "",
                 "doing": self.doing[-1] if self.doing else "", "log": self.state["log"][-40:], "needs": self.ahead.needs(), "first": self.ahead.first(),
                 "noticed": [{"id": n["id"], "text": n["text"], "where": n["where"], "when": day(n["due"]) if n["due"] else "", "late": 0 < n["due"] < time.time()} for n in self.ahead.loose()],
-                "brief": self.state["brief"],
+                "brief": self.state["brief"], "guide": self.guide(),
                 "sent": self.store.sent(),
             }

@@ -14,10 +14,12 @@
 <body>
 <div id="app">
   <header>
-    <button id="theme" class="icon" type="button" aria-label="Use dark theme"></button>
-    <div class="brand"><h1>Karma</h1><button id="places" type="button" aria-describedby="places-hint" disabled><span id="status" role="status">Connecting</span></button><span id="places-hint" hidden>Shows the folders and apps Karma may look in, and notifications</span></div>
     <button id="pause" class="pill" type="button" hidden>Pause</button>
+    <div class="brand"><h1>Karma</h1><button id="places" type="button" aria-describedby="places-hint" disabled><span id="status" role="status">Connecting</span></button><span id="places-hint" hidden>Shows the folders Karma may look in</span></div>
+    <button id="more" class="icon" type="button" aria-label="More" popovertarget="menu"></button>
+    <div id="menu" popover></div>
   </header>
+  <section id="setup" aria-label="Setting up Karma" hidden><div id="petals"></div><div id="step"></div></section>
   <nav id="side" aria-label="Where Karma looks"></nav>
   <section id="board" aria-label="Your tasks"></section>
   <main id="thread" aria-live="polite"></main>
@@ -28,6 +30,7 @@
     <button id="send" class="icon" type="submit" aria-label="Send" hidden></button>
   </form>
 </div>
+<dialog id="panel" aria-labelledby="panel-title"></dialog>
 <dialog id="live" aria-label="Live mode"></dialog>
 <script src="/app.js" type="module"></script>
 <script src="/live.js" type="module"></script>

@@ -287,7 +287,7 @@ class Opening(Base):
         self.addCleanup(web.server_close)
         phone = mock.Mock(client_address=("192.168.1.9", 5))
         phone.is_local = lambda: False
-        for action in ("open", "login", "quit"):
+        for action in ("open", "login", "icon", "quit"):
             with self.assertRaisesRegex(engine.Problem, "on your laptop"):
                 web.RequestHandlerClass.act(phone, {"action": action, "task": "1"})
 

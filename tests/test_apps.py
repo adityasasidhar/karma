@@ -434,7 +434,7 @@ class Together(Connected):
         self.assertIn("couldn't read", self.karma.view()["apps"][2]["trouble"])
 
     def test_asking_about_apps(self):
-        for text, app in {"connect gmail": "gmail", "Connect my Git Hub account": "github", "link moodle": "moodle", "Connect an app": "", "disconnect email": "gmail"}.items():
+        for text, app in {"connect gmail": "gmail", "Connect my Git Hub account": "github", "link moodle": "moodle", "Connect an app": "", "Plugins": "", "disconnect email": "gmail"}.items():
             self.karma.hear(text)
             last = self.karma.state["messages"][-1]
             self.assertEqual((last.get("kind"), last.get("app")), ("places", app), text)
@@ -444,7 +444,8 @@ class Together(Connected):
     def test_whats_due(self):
         self.karma.hear("What's due?")
         self.wait_until_idle()
-        self.assertEqual(self.karma.state["messages"][-1]["kind"], "places")
+        last = self.karma.state["messages"][-1]
+        self.assertEqual((last["kind"], last["app"]), ("places", ""))  # the plugins, not the folders
         self.join("github")
         self.karma.hear("What's due this week?")
         self.wait_until_idle()

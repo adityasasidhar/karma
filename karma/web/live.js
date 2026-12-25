@@ -1,5 +1,5 @@
 // Live mode: the screen, the microphone and the speaker. karma/live.py decides who speaks when.
-import { ICONS, PETAL, S, after, build, depends, h, icon, micTrouble, notice, pill, replace } from "/app.js";
+import { ICONS, PETAL, S, after, build, depends, flip, h, icon, micTrouble, notice, pill, replace } from "/app.js";
 
 const $ = (id) => document.getElementById(id);
 const box = $("live");
@@ -7,6 +7,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const SILENCE = new ArrayBuffer(1280);
 const BANDS = [90, 280, 560, 1000, 1800, 3200, 6000]; // one band of the voice for each petal
 const PLACES = [0, 3, 1, 4, 2, 5]; // so neighbours don't move together
+const middle = (part) => { const at = part.getBoundingClientRect(); return [at.left + at.width / 2, at.top + at.height / 2]; };
 
 /* ---------- what Karma says ---------- */
 
@@ -216,6 +217,7 @@ class Conversation {
     this.label = h("span", { role: "status" });
     this.you = h("p", { class: "you" });
     this.said = h("p", { class: "said" });
+    this.talk = h("div", { id: "live-words" }, this.you, this.said);
     this.place = h("div", { id: "live-card" });
     this.micButton = h("button", { type: "button", id: "live-mic" });
     this.micButton.onclick = () => { if (!this.voice.hold) this.listen(!this.mic); };
@@ -226,7 +228,7 @@ class Conversation {
     box.replaceChildren(
       h("header", {}, this.gear, this.label, h("span", {})),
       this.settings,
-      h("div", { id: "live-stage" }, this.flower, h("div", { id: "live-words" }, this.you, this.said), this.place),
+      h("div", { id: "live-stage" }, this.flower, this.talk, this.place),
       h("footer", {}, this.micButton, h("button", { type: "button", id: "live-end", "aria-label": "End live mode", onclick: () => this.end() }, icon(ICONS.cross, 22, { "stroke-width": 2.4 }))));
     this.drawMic();
   }
@@ -282,7 +284,13 @@ class Conversation {
     if (card && old && this.cardOf === m.id) replace(old, card); // the same card, so it glides to its new shape
     else this.place.replaceChildren(...(card ? [card] : []));
     this.cardOf = m?.id;
-    box.classList.toggle("with-card", !!m);
+    if (box.classList.contains("with-card") === !!card) return;
+    const parts = [this.flower, this.talk], was = parts.map(middle);
+    box.classList.toggle("with-card", !!card);
+    if (!calm.matches) parts.forEach((part, i) => { // the flower and the words make room, or take it back
+      const [x, y] = middle(part);
+      part.animate({ transform: [`translate(${was[i][0] - x}px, ${was[i][1] - y}px)`, "none"] }, { duration: 420, easing: "cubic-bezier(.3, .9, .4, 1)" });
+    });
   }
   toggleSettings(open = this.settings.hidden) {
     this.settings.hidden = !open;
@@ -297,7 +305,7 @@ class Conversation {
       h("div", { class: "row" }, all.map(([value, text]) => pill(text, () => change({ [key]: value }), this.voice[key] === value, { "aria-pressed": String(this.voice[key] === value) }))));
     const language = h("select", { class: "field", onchange: (e) => change({ language: e.target.value }) }, Object.entries(languages).map(([value, text]) => h("option", { value }, text)));
     language.value = this.voice.language;
-    const hold = h("input", { type: "checkbox", checked: this.voice.hold, onchange: (e) => { change({ hold: e.target.checked }); this.listen(!e.target.checked, true); } });
+    const hold = flip("Hold a button to talk", this.voice.hold, (e) => { change({ hold: e.target.checked }); this.listen(!e.target.checked, true); });
     this.settings.replaceChildren(h("div", { class: "card pad" },
       pick("Voice", "name", Object.entries(voices)),
       pick("Speed", "speed", speeds.map((s) => [s, s[0].toUpperCase() + s.slice(1)])),

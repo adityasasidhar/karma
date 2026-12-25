@@ -71,6 +71,18 @@ def _send(path, data, content_type, attempts=3):
         time.sleep(2**attempt)
 
 
+def refuses(key):
+    """Whether Sarvam turns this key away. It looks at the key before the request, so an empty one tells, and costs no credits."""
+    request = urllib.request.Request(BASE + "/v2/chat/completions", data=b"{}", headers={"Content-Type": "application/json", "api-subscription-key": key})
+    try:
+        urllib.request.urlopen(request, timeout=10).close()
+    except urllib.error.HTTPError as error:
+        return error.code in (401, 403) and b"invalid_api_key" in error.read()
+    except (OSError, http.client.HTTPException):
+        pass  # can't tell right now, so the first task will
+    return False
+
+
 def decide(body):
     """Prism: a probability for each yes/no question."""
     return _send("/v2/systemone", json.dumps(body).encode(), "application/json")

@@ -119,7 +119,7 @@ def open_running(args, parser, say):
     if not there:
         return False
     if args.phone and not there["phone"]:
-        parser.exit(1, "Karma is already running, but not for phones. In its window, choose Quit Karma, which is under Watching if the window is narrow. Then run this again.\n")
+        parser.exit(1, "Karma is already running, but not for phones. In its window, choose Quit Karma behind the three dots. Then run this again.\n")
     say("Karma is already running.")
     codes = iter([there["code"]])
     show_links(there["port"], there["phone"], lambda: next(codes, None) or desktop.running()["code"], not args.no_window, say)

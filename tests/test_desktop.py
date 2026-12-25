@@ -208,6 +208,22 @@ class OneCopy(Base):
         self.thread.join(5)
         self.assertFalse(self.thread.is_alive())
 
+    def test_the_icon_can_be_added_from_the_window(self):
+        talk = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(talk.close)
+
+        def add():
+            talk.request("POST", "/api/do", json.dumps({"action": "icon"}), {"Cookie": f"karma={self.access.secret}", "Content-Type": "application/json"})
+            reply = talk.getresponse()
+            return reply.status, json.loads(reply.read())
+
+        with mock.patch.object(desktop, "install") as install:
+            self.assertEqual(add()[0], 200)
+            install.assert_called_once_with()
+            install.side_effect = OSError("no room")
+            status, said = add()
+        self.assertEqual((status, said["error"]), (400, "I couldn't add the icon on this system."))
+
     def test_a_browser_that_hangs_up_is_not_reported(self):
         for error, silent in ((BrokenPipeError(), True), (ConnectionResetError(), True), (ValueError("a real fault"), False)):
             with self.subTest(type(error).__name__), contextlib.redirect_stderr(io.StringIO()) as said:

@@ -82,10 +82,9 @@ class Fake(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         self.seen.append((self.path, raw.decode("utf-8", "replace")))
         if self.refuse:
-            self.send_response(403)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
+            return self.answer({"error": {"message": "Invalid or missing authentication credentials", "code": "invalid_api_key_error"}}, 403)
+        if raw == b"{}":
+            return self.answer({"error": {"message": "messages: Field required", "code": "invalid_request_error"}}, 400)
         if self.path == "/v2/systemone":
             body = json.loads(raw)
             if "yes" in body["questions"]:
@@ -125,9 +124,9 @@ class Fake(BaseHTTPRequestHandler):
             reply = {"transcript": "Update my resume"}
         self.answer(reply)
 
-    def answer(self, reply):
+    def answer(self, reply, status=200):
         data = json.dumps(reply).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)

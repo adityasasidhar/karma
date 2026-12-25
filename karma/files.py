@@ -19,6 +19,10 @@ STOP_WORDS = set(
     "the a an my our your this that and or of to in on for with from is are be it its do done make finish complete "
     "update write fix add new work before after by at need have should all some file files".split()
 )
+VAGUE = set(  # how many, when, and what to do with it. None of these is a reason to pick a file on its own
+    "one two three four five six seven eight nine ten first second third number today tomorrow tonight please think want like "
+    "apply submit send create build prepare read study learn check run get put use ask look try start keep open close clean call buy push commit merge".split()
+)
 
 
 SECRET = re.compile("|".join(fnmatch.translate(pattern) for pattern in SECRET_NAMES))
@@ -146,15 +150,28 @@ def words(text):
     return {w for w in re.findall(r"[a-z0-9]{3,}", text.lower()) if w not in STOP_WORDS}
 
 
+def singular(word):
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    return re.sub(r"(?<=x|z)es$|(?<=ch|sh|ss)es$|(?<=[^s])s$", "", word) if len(word) > 3 else word
+
+
+def terms(text):
+    """The words of a task or a file name -> how much sharing one says. LabReport2.docx has lab and report in it, and "lab report" has labreport."""
+    parts = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", text)
+    parts = re.findall(r"[a-z]+|[0-9]+", parts.lower())
+    found = {singular(a + b): 2 for a, b in zip(parts, parts[1:]) if {a, b} - STOP_WORDS and len(a + b) > 2}
+    return found | {singular(w): 1 for w in words(text) | words(" ".join(parts))}
+
+
 def best_matches(text, paths, limit=3):
-    """Paths whose names share words with the task. Runs locally; no names leave the laptop."""
-    wanted, scored = words(text), []
+    """Paths whose names share whole words with the task. Runs locally; no names leave the laptop."""
+    wanted, scored = terms(text), []
     for path in paths:
-        stem = words(Path(path).stem)
-        folder = words(Path(path).parent.name)
-        score = 3 * sum(any(w in s or s in w for s in stem) for w in wanted) + sum(w in folder for w in wanted)
-        if score >= 3:
-            scored.append((score, os.path.getmtime(path) if os.path.exists(path) else 0, path))
+        shared = wanted.keys() & terms(Path(path).stem).keys()
+        if shared - VAGUE:
+            folder = wanted.keys() & terms(Path(path).parent.name).keys()
+            scored.append((3 * sum(wanted[w] for w in shared) + len(folder), os.path.getmtime(path) if os.path.exists(path) else 0, path))
     return [path for _, _, path in sorted(scored, reverse=True)[:limit]]
 
 

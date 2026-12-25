@@ -145,7 +145,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 since = int(query["since"]) if query.get("since", "").isdigit() else 0
                 with karma.changed:
                     karma.changed.wait_for(lambda: karma.version != since, timeout=20)
-                return self.reply(200, {**karma.view(), "local": self.is_local(), "login": self.is_local() and desktop.starts_at_login()})
+                return self.reply(200, {**karma.view(), "local": self.is_local(), "login": self.is_local() and desktop.starts_at_login(), "icon": self.is_local() and desktop.place().exists()})
             if url.path == "/api/live":
                 return self.live()
             if url.path == "/api/folders" and self.is_local():
@@ -211,7 +211,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
 
         def act(self, do):
             action = do["action"]
-            if action in ("folders", "key", "notify", "connect", "disconnect", "quit", "login", "open") and not self.is_local():
+            if action in ("folders", "key", "notify", "connect", "disconnect", "quit", "login", "icon", "open") and not self.is_local():
                 raise Problem("Do that on your laptop.")
             if action == "say":
                 karma.hear(str(do["text"]))
@@ -224,8 +224,6 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
             elif action == "key":
                 save_key(str(do["key"]))
                 karma.trouble = ""
-            elif action == "places":
-                karma.show_places()
             elif action == "connect":
                 karma.connect(str(do["app"]), dict(do["given"]))
             elif action == "disconnect":
@@ -261,6 +259,13 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                     desktop.start_at_login(not desktop.starts_at_login())
                 except (OSError, subprocess.SubprocessError) as error:
                     raise Problem("I couldn't change that on this system.") from error
+            elif action == "icon":
+                try:
+                    desktop.install()
+                except (OSError, subprocess.SubprocessError) as error:
+                    raise Problem("I couldn't add the icon on this system.") from error
+            elif action == "guide":
+                karma.state["guide"] = False
             elif action == "flip":
                 karma.flip(do["task"], do["check"])
             elif action == "answer":
@@ -288,6 +293,8 @@ def save_key(key):
     key = key.strip()
     if not 8 <= len(key) <= 200 or any(c.isspace() for c in key):
         raise Problem("That doesn't look like a Sarvam API key.")
+    if sarvam.refuses(key):
+        raise Problem("Sarvam didn't accept that key. Copy it again, and check that no part is missing.")
     path = store.home() / ".env"
     path.touch(mode=0o600)
     os.chmod(path, 0o600)

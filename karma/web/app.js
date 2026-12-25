@@ -4,7 +4,7 @@ export const PETAL = "M100 97C74 50 71 26 100 4C129 26 126 50 100 97Z";
 export let S = null; // what the laptop last told us
 export const after = []; // run after each redraw
 let offline = false;
-const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, given: {}, signing: false, allDone: false, due: {} };
+const ui = { first: "", open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, given: {}, signing: false, allDone: false, due: {} };
 
 /* ---------- building blocks ---------- */
 
@@ -26,6 +26,10 @@ export const ICONS = {
   wave: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4",
   mute: "M9 9v2a3 3 0 0 0 4.500 2.600M15 11V6a3 3 0 0 0-5.700-1.300M5 11a7 7 0 0 0 10.600 6M19 11a7 7 0 0 1-.600 2.800M12 18v3M4 4l16 16",
   sliders: "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4",
+  dots: "M5 12h.01M12 12h.01M19 12h.01",
+  plug: "M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z",
+  plane: "M21.500 2.500L11 13M21.500 2.500l-6.500 19-4-8.500-8.500-4z",
+  power: "M12 3v9M18.400 6.600a9 9 0 1 1-12.800 0",
   mic: "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3",
   send: "M12 20V5M5.5 11.5L12 5l6.5 6.5",
   down: "M6 9l6 6 6-6",
@@ -67,6 +71,8 @@ const glass = (text, onclick, extra = {}) => pill(text, onclick, false, { class:
 const link = (text, onclick) => h("button", { type: "button", class: "link", onclick }, text);
 const out = (text, href) => h("a", { class: "link", href, target: "_blank", rel: "noreferrer" }, text);
 const cross = (label, onclick) => h("button", { type: "button", class: "icon", "aria-label": label, onclick }, icon(ICONS.cross, 14, { "stroke-width": 2.6 }));
+/** A switch for something that's on or off. */
+export const flip = (label, on, onchange) => h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": label, checked: on, onchange });
 const time = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const mark = (met) =>
   h("svg", { width: 24, height: 24, viewBox: "0 0 24 24", role: "img", "aria-label": met ? "Done" : "Not done yet" },
@@ -93,15 +99,21 @@ const isOpen = (row) => !!row.querySelector('[aria-expanded="true"]');
 
 export function replace(old, node) {
   const list = old.querySelector(".scroll"), at = list?.scrollTop, title = old.querySelector("h2")?.textContent;
-  const rows = new Map(), height = tall(boxOf(old)), opacity = getComputedStyle(old).opacity, top = old.getBoundingClientRect().top, boxTop = boxOf(old).getBoundingClientRect().top;
+  const knobs = new Map([...old.querySelectorAll(".switch")].map((s) => { const { backgroundPosition, backgroundColor } = getComputedStyle(s); return [s.getAttribute("aria-label"), { backgroundPosition, backgroundColor }]; }));
+  const rows = new Map(), height = tall(boxOf(old)), opacity = getComputedStyle(old).opacity, top = old.getBoundingClientRect().top, boxTop = boxOf(old).getBoundingClientRect().top, down = boxOf(old).scrollTop;
   for (const row of old.querySelectorAll("[data-row]")) {
     const fold = foldOf(row);
     rows.set(row.dataset.row, { row, spot: row.getBoundingClientRect(), fold, shape: fold && shape(fold), open: isOpen(row), marks: marksOf(row).map((m) => m.getAttribute("aria-label")) });
   }
   old.replaceWith(node);
   if (list && node.querySelector("h2")?.textContent === title) node.querySelector(".scroll")?.scrollTo(0, at);
+  if (down) boxOf(node).scrollTop = down;
   if (!moves()) return;
   if (opacity < 1) glide(node, { opacity: [opacity, 1] });
+  for (const knob of node.querySelectorAll(".switch")) { // caught halfway, so it carries on from there
+    const was = knobs.get(knob.getAttribute("aria-label")), { backgroundPosition, backgroundColor } = getComputedStyle(knob);
+    if (was && was.backgroundPosition !== backgroundPosition) glide(knob, [was, { backgroundPosition, backgroundColor }], { duration: 200 });
+  }
   let folding = false;
   for (const row of node.querySelectorAll("[data-row]")) {
     const was = rows.get(row.dataset.row), fold = foldOf(row);
@@ -137,7 +149,7 @@ export function replace(old, node) {
     row.removeAttribute("data-row");
     row.classList.add("leaving");
     row.inert = true;
-    row.style.top = `${spot.top - boxTop}px`;
+    row.style.top = `${spot.top - boxTop + box.scrollTop}px`;
     box.append(row);
     glide(row, { opacity: [getComputedStyle(row).opacity, 0] }, { duration: 180, easing: "ease-out", fill: "forwards" }).onfinish = () => row.remove();
   }
@@ -380,18 +392,19 @@ function sentCard() {
       open && h("pre", { class: "fold" }, x.body || "The recording isn't kept."));
   })));
 }
+const folderRow = (f) => h("label", { class: "pick line" }, h("span", {}, f.label, f.full && h("span", { class: "mut" }, "Too many files to follow the deepest ones")),
+  flip(`Look in ${f.label}`, f.on, () => act("toggle_folder", { path: f.path })));
+const pickFolders = (id) => { ui.adding = id; ui.picked = ui.browse = null; render(); };
+/** The folders Karma may look in, or its plugins. Shown in the thread when asked for, and in the settings. */
 function placesCard(m) {
-  if (ui.adding === m.id) return folderCard(false);
-  const app = S.local && connecting(m);
-  if (app) return connectCard(m, app);
-  return h("div", { class: "card pad" }, S.folders.map((f) =>
-    h("label", { class: "pick line" }, h("span", {}, f.label, f.full && h("span", { class: "mut" }, " Too many files to follow the deepest ones")), h("input", { type: "checkbox", checked: f.on, onchange: () => act("toggle_folder", { path: f.path }) }))),
-    S.apps.map((a) => appRow(m, a)),
-    S.local && S.notify.able && h("label", { class: "pick line" }, h("span", {}, "Desktop notifications"), h("input", { type: "checkbox", checked: S.notify.on, onchange: () => act("notify") })),
-    briefPick("line"), S.local && h("label", { class: "pick line" }, h("span", {}, "Start when I log in"), h("input", { type: "checkbox", checked: S.login, onchange: () => act("login") })),
-    S.local && h("div", { class: "row" }, pill("Add a folder", () => { ui.adding = m.id; ui.picked = ui.browse = null; render(); }),
-      pill("Quit Karma", quit)));
+  if (m.app !== undefined) {
+    const app = S.local && connecting(m);
+    return app ? connectCard(m, app) : h("div", { class: "card pad" }, S.apps.map((a) => appRow(m, a)));
+  }
+  if (ui.adding === m.id) return folderCard();
+  return h("div", { class: "card pad" }, S.folders.map(folderRow), S.local && h("div", { class: "row" }, pill("Add a folder", () => pickFolders(m.id))));
 }
+const placesFrom = (m) => m.app !== undefined ? [S.apps, connecting(m)?.id, ui.signing] : [S.folders, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
 async function quit() { if ((await act("quit")) || offline) window.close(); }
 
 const dueRow = (d) => h("div", { class: "line app", "data-row": `due${d.item}` },
@@ -435,7 +448,14 @@ function briefCard() {
     !wide && S.noticed.length > 0 && !looseShown() && looseCard());
 }
 
-/* ---------- connected apps ---------- */
+/* ---------- plugins ---------- */
+
+const LOGOS = {
+  gmail: "M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.910v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.640 12 9.548l6.545-4.910 1.528-1.145C21.690 2.280 24 3.434 24 5.457z",
+  github: "M12 .297c-6.630 0-12 5.373-12 12 0 5.303 3.438 9.800 8.205 11.385.6.113.82-.258.82-.577 0-.285-.010-1.040-.015-2.040-3.338.724-4.042-1.610-4.042-1.610C4.422 18.070 3.633 17.700 3.633 17.700c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.070 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.760-1.605-2.665-.300-5.466-1.332-5.466-5.930 0-1.310.465-2.380 1.235-3.220-.135-.303-.540-1.523.105-3.176 0 0 1.005-.322 3.300 1.230.960-.267 1.980-.399 3-.405 1.020.006 2.040.138 3 .405 2.280-1.552 3.285-1.230 3.285-1.230.645 1.653.240 2.873.120 3.176.765.840 1.230 1.910 1.230 3.220 0 4.610-2.805 5.625-5.475 5.920.420.360.810 1.096.810 2.220 0 1.606-.015 2.896-.015 3.286 0 .315.210.690.825.570C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12",
+  moodle: "M12 4L0 9.200l12 5.200 9-3.900v6.200h2V9.200zM5 13.200v4.300c0 1.500 3.100 2.900 7 2.900s7-1.400 7-2.900v-4.300l-7 3.100z",
+};
+const logo = (id) => h("div", { class: "logo" }, h("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true" }, h("path", { d: LOGOS[id] })));
 
 const SEES = { gmail: "Email you send", github: "Pull requests, issues, reviews and pushes", moodle: "Assignments and quizzes" };
 const TOKEN = "https://github.com/settings/personal-access-tokens/new?name=Karma&description=Lets+Karma+see+what+you+finished.+Read-only.&contents=read&issues=read&pull_requests=read&statuses=read&actions=read&expires_in=90";
@@ -443,10 +463,10 @@ const connecting = (m) => { const app = S.apps.find((a) => a.id === (ui.connect[
 const openApp = (m, id) => { ui.connect[m.id] = id; ui.given = {}; ui.notice = ""; render(); };
 function appRow(m, a) {
   const again = a.refused && S.local && glass("Connect again", () => openApp(m, a.id));
-  if (!a.connected) return h("div", { class: "line app" }, h("span", {}, a.name, h("span", { class: "mut" }, SEES[a.id])), S.local && glass("Connect", () => openApp(m, a.id), { "aria-label": `Connect ${a.name}` }));
-  return h("div", { class: "line app" }, h("span", {}, a.name, h("span", { class: "mut" }, a.trouble || a.who)),
+  if (!a.connected) return h("div", { class: "line app" }, logo(a.id), h("span", {}, h("b", {}, a.name), h("span", { class: "mut" }, SEES[a.id])), S.local && glass("Connect", () => openApp(m, a.id), { "aria-label": `Connect ${a.name}` }));
+  return h("div", { class: "line app" }, logo(a.id), h("span", {}, h("b", {}, a.name), h("span", { class: a.trouble ? "mut late" : "mut" }, a.trouble || a.who)),
     again || (S.local && glass("Disconnect", () => act("disconnect", { app: a.id }), { "aria-label": `Disconnect ${a.name}` })),
-    h("label", { class: "tick" }, h("input", { type: "checkbox", "aria-label": `Look in ${a.name}`, checked: a.on, onchange: () => act("toggle_app", { app: a.id }) })));
+    h("label", { class: "tick" }, flip(`Look in ${a.name}`, a.on, () => act("toggle_app", { app: a.id }))));
 }
 function connectCard(m, app) {
   const field = (name, label, extra = {}) => h("input", { class: "field", "aria-label": label, placeholder: label, autocomplete: "off", autocapitalize: "none", spellcheck: "false", value: ui.given[name] ?? "", oninput: (e) => { ui.given[name] = e.target.value; }, ...extra });
@@ -481,7 +501,7 @@ function connectCard(m, app) {
     ],
   }[app.id]();
   return h("form", { class: "card pad", novalidate: true, onsubmit: (e) => { e.preventDefault(); if (!ui.signing) connect({ ...ui.given }); } },
-    h("h2", {}, `Connect ${app.name}`), parts,
+    h("h2", {}, `Connect ${app.name}`), parts, m === PLUGINS && trouble(),
     h("div", { class: "row" }, h("button", { type: "submit", class: app.gh ? "pill" : "pill main", disabled: ui.signing }, ui.signing ? "Connecting" : "Connect"), pill("Cancel", () => openApp(m, ""), false, { disabled: ui.signing })));
 }
 
@@ -497,23 +517,24 @@ function keyCard() {
   return h("form", { class: "card pad", onsubmit: async (e) => { e.preventDefault(); if (await act("key", { key: input.value })) input.value = ""; } },
     input, h("div", { class: "mut" }, "It's saved only on this laptop."), h("div", { class: "row" }, h("button", { type: "submit", class: "pill main" }, "Save key")));
 }
-function folderCard(first = true) {
+/** `bare` leaves the buttons to whoever shows it. */
+function folderCard(bare = false) {
   ui.picked ??= new Map(S.folders.map((f) => [f.path, f.label]));
   if (!ui.browse) { browse(); return h("div", { class: "card pad mut" }, "Looking for your folders"); }
   const b = ui.browse, n = ui.picked.size;
   const flip = (f) => { ui.picked.has(f.path) ? ui.picked.delete(f.path) : ui.picked.set(f.path, `${b.label}/${f.name}`); render(true); };
   return h("div", { class: "card pad" },
-    h("div", { class: "edit" }, h("h2", {}, b.label), !b.home && link("Back", () => browse(b.up))),
+    h("div", { class: "edit" }, h("h2", {}, b.home ? "Your home folder" : b.label), !b.home && link("Back", () => browse(b.up))),
     h("div", { class: "scroll" }, b.folders.length ? b.folders.map((f) => h("div", { class: "folder line" },
       h("label", { class: "pick" }, h("input", { type: "checkbox", checked: ui.picked.has(f.path), onchange: () => flip(f) }), h("span", {}, f.name)),
       h("button", { type: "button", class: "icon", "aria-label": `Open ${f.name}`, onclick: () => browse(f.path) }, icon(ICONS.right, 18))))
       : h("div", { class: "mut" }, "No folders in here.")),
     n > 0 && h("div", { class: "mut" }, `Picked: ${[...ui.picked.values()].join(", ")}`),
-    h("div", { class: "row" }, pill(n ? `Watch ${n === 1 ? "this folder" : `these ${n} folders`}` : "Pick at least one", async () => {
+    !bare && h("div", { class: "row" }, pill(n ? `Watch ${n === 1 ? "this folder" : `these ${n} folders`}` : "Pick at least one", async () => {
       if (!(await act("folders", { paths: [...ui.picked.keys()] }))) return;
       ui.adding = ui.picked = ui.browse = null;
-      if (first) await act("begin"); else render();
-    }, true, { disabled: !n }), !first && pill("Cancel", () => { ui.adding = ui.picked = ui.browse = null; render(); })));
+      render();
+    }, true, { disabled: !n }), pill("Cancel", () => { ui.adding = ui.picked = ui.browse = null; render(); })));
 }
 const keyAsk = (text) => talk(S.rejected ? "Paste another API key to keep going." : text, keyCard());
 
@@ -549,7 +570,7 @@ export function build(m) {
     case "suggestion": return talk(m.text, suggestionCard(m));
     case "ask": return talk(m.text, m.answer ? h("div", { class: "mut" }, m.answer) : task && h("div", { class: "stack" }, reasons(m), answers(m)));
     case "brief": return talk(m.text, briefCard());
-    case "noticed": return talk(m.text, roomy.matches ? S.noticed.length > 0 && h("div", { class: "mut" }, "They're on the left, under your tasks.") : looseCard());
+    case "noticed": return talk(m.text, roomy.matches ? S.noticed.length > 0 && h("div", { class: "mut" }, "They're on the left.") : looseCard());
     case "log": return talk(m.text, logCard());
     case "sent": return talk(m.text, sentCard());
     case "places": return talk(m.text, placesCard(m));
@@ -576,17 +597,112 @@ export function depends(m) {
   if (m.kind === "examples") return [m, roomy.matches];
   if (m.kind === "log") return [m, S.log.at(-1)?.at];
   if (m.kind === "sent") return [m, S.sent.map((x) => x.id), ui.sent];
-  if (m.kind === "places") return [m, S.folders, S.apps, S.notify, S.login, S.brief, connecting(m)?.id, ui.signing, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
+  if (m.kind === "places") return [m, placesFrom(m)];
   return m;
 }
-function setup() {
-  const welcome = [
-    ["w1", talk("Hi, I'm Karma, the to-do list you never have to update.")],
-    ["w2", talk("Tell me what you need to do, then just do it. I'll notice when it's finished and tick it off, with proof.")],
-  ];
-  if (!S.local) return [...welcome, ["w3", talk("Finish setting me up on your laptop, then come back here.")]];
-  if (!S.key) return [...welcome, ["key", keyAsk("I think with Sarvam's models. Paste your API key to start.")]];
-  return [...welcome, ["folders", talk("Where may I look? I see nothing outside the folders you pick.", folderCard())]];
+/* ---------- the first run: six steps, one for each petal ---------- */
+
+const STEPS = ["Hello", "Key", "Folders", "Plugins", "Your day", "First task"]; // the last one is on the board
+const settingUp = () => !!S && !S.started && S.local;
+const stepSaved = () => { try { return Number(localStorage.getItem("karma-step")) || 0; } catch { return 0; } };
+/** Where they are, though never past something Karma can't do without. */
+const stepNow = () => Math.max(0, Math.min(ui.step ??= stepSaved(), !S.key ? 1 : !S.folders.length ? 2 : 4));
+function go(step) {
+  ui.step = step;
+  try { localStorage.setItem("karma-step", step); } catch { /* private mode */ }
+  ui.notice = "";
+  ui.given = {};
+  ui.connect[PLUGINS.id] = "";
+  render(true);
+}
+/** The flower that fills as they go, with the name of each step at its petal. */
+function petalMap(step, from, age) {
+  const svg = flower(230, step / 6, from, age);
+  svg.children[step].lastChild.setAttribute("fill-opacity", 0.4); // the one that's next
+  return h("div", { class: "petals", role: "img", "aria-label": `Step ${step + 1} of 6: ${STEPS[step]}` }, svg,
+    STEPS.map((name, k) => {
+      const label = h("span", { class: k === step ? "now" : k < step ? "done" : "" }, name), turn = k * Math.PI / 3;
+      Object.assign(label.style, { left: `${50 + 66 * Math.sin(turn)}%`, top: `${50 - 60 * Math.cos(turn)}%` });
+      return label;
+    }));
+}
+/** What Karma does, shown once: they say it, they do it, it gets ticked. */
+const sample = () => h("div", { class: "sample" },
+  h("div", {}, h("b", {}, "You say it"), h("div", { class: "me" }, h("span", {}, "Update my resume with my new job"))),
+  h("div", {}, h("b", {}, "You do it"), h("div", { class: "page-bit" }, h("div", { class: "mut" }, "resume.md"), h("div", {}, "Experience"), h("div", { class: "fresh" }, "Engineer, Acme"), h("div", {}, "Intern, Beta"))),
+  h("div", {}, h("b", {}, "I tick it off"), h("div", { class: "check" }, mark(true), h("div", {}, h("b", {}, "Shows the new job"), h("div", { class: "mut" }, '1 new line in resume.md: "Engineer, Acme"')))));
+const FIRST = [
+  () => ({ title: "The to-do list you never have to update", about: "Tell me what you need to do, then just do it. I look at the work itself and tick it off, with proof.",
+    show: sample(), next: "Set me up", then: () => go(1) }),
+  () => {
+    const typed = () => !!(ui.given.key ?? "").trim();
+    const save = async () => {
+      if (!typed()) return S.key && go(2);
+      if (ui.saving) return;
+      ui.saving = true;
+      render();
+      const done = await act("key", { key: ui.given.key.trim() });
+      ui.saving = false;
+      if (done) go(2); else render(true);
+    };
+    const field = h("input", { class: "field", type: "password", "aria-label": "Sarvam API key", placeholder: S.key ? "Paste another key to use that instead" : "Paste your Sarvam API key", autocomplete: "off", spellcheck: "false", value: ui.given.key ?? "",
+      oninput: () => { ui.given.key = field.value; const next = $("next"); if (next) next.disabled = !typed() && !S.key; }, onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } } });
+    return { title: S.key ? "Your key is in place" : "Give me a key to think with", about: "I use Sarvam's models to understand your tasks and judge your work. They run on your own Sarvam account and its credits.",
+      show: h("div", { class: "stack" }, !S.key && out("Get a key from Sarvam", "https://indus.sarvam.ai/"), field, h("div", { class: "mut" }, "It's saved only on this laptop.")),
+      next: ui.saving ? "Checking the key" : "Continue", ready: !ui.saving && (S.key || typed()), then: save };
+  },
+  () => ({ title: "Where may I look?", about: "Pick the folders you work in. I see nothing outside them. While I watch a task, I send Sarvam the text of files that change there. I skip files that look like secrets, and blank out keys I recognise.",
+    show: folderCard(true),
+    next: "Continue", ready: ui.picked?.size > 0, then: async () => { if (await act("folders", { paths: [...ui.picked.keys()] })) { ui.picked = ui.browse = null; go(3); } } }),
+  () => {
+    const form = connecting(PLUGINS), some = S.apps.some((a) => a.connected);
+    return { title: "Do you finish things in apps too?", about: !form && "Connect the ones you use, and I can tick off what you do there. I only ever read from them.",
+      show: placesCard(PLUGINS), next: !form && (some ? "Continue" : "Skip for now"), then: () => go(4) };
+  },
+  () => ({ title: "When should I speak up?", about: "I send no reminders between 10 at night and 8 in the morning. You can change all of this later in Settings.", show: PAGES.general.draw(), next: "Start watching", then: () => act("begin") }),
+];
+let stepDrawn = -1, stepFrom = 6, stepAt = -Infinity;
+function drawSetup() {
+  const step = stepNow(), moved = step !== stepDrawn;
+  if (moved) {
+    stepFrom = stepDrawn < 0 ? 6 : stepDrawn;
+    stepAt = performance.now();
+    stepDrawn = step;
+    delete panes.step;
+    $("petals").replaceChildren(petalMap(step, stepFrom, 0));
+  }
+  pane("step", [step, S.key, S.apps, S.brief, S.notify, S.login, S.icon, offline, ui.notice, ui.saving, step === 3 && placesFrom(PLUGINS), step === 2 && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]], () => {
+    const { title, about, show, next, ready = true, then } = FIRST[step]();
+    return h("div", { class: "step page" }, h("div", { class: "step-body" }, h("h2", { tabindex: -1 }, title), about && h("p", { class: "mut" }, about), show, !(step === 3 && !next) && trouble()),
+      next && h("div", { class: "step-foot" }, step > 0 && pill("Back", () => go(step - 1)), h("span", {}), pill(next, then, true, { id: "next", disabled: !ready })));
+  });
+  if (moved && stepFrom < 6) $("step").querySelector("h2").focus({ preventScroll: true });
+}
+/** Set up: the flower carries on over to the board, where its last petal waits. */
+function land() {
+  stepDrawn = -1;
+  try { localStorage.removeItem("karma-step"); } catch { /* private mode */ }
+  const change = () => { ready = false; render(); ($("board").querySelector(".first .field") ?? $("message")).focus(); };
+  if (still.matches || document.hidden || !document.startViewTransition) return change();
+  document.startViewTransition(change).ready.catch(() => {});
+}
+const elsewhere = () => [["w1", talk("Hi, I'm Karma, the to-do list you never have to update.")], ["w2", talk("Finish setting me up on your laptop, then come back here.")]];
+
+let bloomed; // when the last petal opened, with their first task
+/** What to do next, for someone new, until Karma has ticked something off for them. */
+function guide() {
+  const done = () => act("guide"), task = S.tasks[0];
+  bloomed ??= S.guide === "work" && panes.board ? performance.now() : -Infinity;
+  const whole = () => flower(44, 1, 5, performance.now() - bloomed);
+  if (S.guide === "work" && task) return h("div", { class: "card guide" }, whole(), h("div", {}, h("b", {}, "Now just do it"),
+    h("div", { class: "mut" }, task.drafts ? `${task.file ? `Open ${task.file}` : "Open a file for it"}, make a start and save. A few seconds after you stop, I look at it and tick what's done.`
+      : `Do it in ${task.where}, the way you always do. I look there every few minutes and tick what's done.`)), cross("Hide this", done));
+  if (S.guide === "tick") return h("div", { class: "card guide" }, whole(), h("div", {}, h("b", {}, "That was your first tick"),
+    h("div", { class: "mut" }, `You did the work and never touched the list. That's all there is to it.${S.brief ? ` Your first brief comes tomorrow at ${clock(S.brief)}.` : ""}`),
+    h("div", { class: "row" }, pill("Add another task", () => { done(); $("message").focus(); }),
+      S.local && !S.apps.some((a) => a.connected) && pill("Connect a plugin", () => { done(); openPanel("plugins"); }),
+      canRecord && pill("Talk with me", () => { done(); $("talk").click(); }))), cross("Hide this", done));
+  return null;
 }
 
 /* ---------- on a computer: the list and the places beside the thread ---------- */
@@ -626,12 +742,23 @@ function board() {
   const place = (t) => [S.first?.task === t.id ? 0 : 1, t.due || Infinity];
   const open = all.map((t) => [place(t), t]).sort(([a], [b]) => a[0] - b[0] || (a[1] === b[1] ? 0 : a[1] - b[1])).map(([, t]) => t);
   const waits = S.due.filter((d) => !d.added), few = ui.allDone ? done : done.slice(0, 6), needs = S.needs;
-  const empty = !open.length && !needs.length;
-  return h("div", { class: "sheet" },
+  const empty = !open.length && !needs.length, bare = empty && !done.length && !waits.length && !S.noticed.length && !(S.removed && S.removed !== undone);
+  const fresh = empty && !done.length && ["task", "plan"].includes(S.guide) && S.guide; // their very first task, the last petal
+  const add = () => { const text = ui.first.trim(); if (text && !S.busy) { ui.first = ""; say(text); } };
+  const field = fresh === "task" && h("input", { class: "field", type: "text", "aria-label": "Your first task", placeholder: "Such as: finish my lab report by Friday", maxlength: 600, autocomplete: "off", value: ui.first, disabled: S.busy, oninput: () => { ui.first = field.value; } });
+  if (fresh) return h("div", { class: bare ? "sheet bare" : "sheet" }, h("div", { class: "idle" }, flower(150, 5 / 6)),
+    h("h2", {}, fresh === "plan" ? "Does this look right?" : S.busy ? "One moment" : "What do you want to get done first?"),
+    h("p", { class: "mut" }, fresh === "plan" ? "On the right is what I'll look for. Change anything that's off, then press Looks right." : S.busy ? "I'm working out how to tell when it's done."
+      : "Pick something real that you can start today. I'll work out how to tell when it's done."),
+    field && h("form", { class: "first", onsubmit: (e) => { e.preventDefault(); add(); } }, field, h("button", { type: "submit", class: "pill main", disabled: S.busy }, "Add it")),
+    field && !S.busy && tries("Update my resume", "Finish my report by Friday"),
+    S.noticed.length > 0 && !S.busy && field && h("div", { class: "part" }, h("h3", { class: "soft" }, "Or start with something still open in your notes"), S.noticed.map(looseRow)));
+  return h("div", { class: bare ? "sheet bare" : "sheet" },
     empty && h("div", { class: "idle" }, flower(150, done.length ? 1 : 0)),
     h("h2", {}, needs.length ? many(needs.length, "thing needs you", "things need you") : open.length ? many(open.length, "thing to do", "things to do") : done.length ? "All done" : "What do you want to get done?"),
     empty ? h("p", { class: "mut" }, "Tell me, then just do it. I look at the work itself, and tick it off when I see the proof.")
       : h("p", { class: "mut now" }, h("i", {}), h("span", { id: "now" }, nowLine())),
+    (!needs.length || S.guide === "tick") && guide(),
     empty && tries("Update my resume", "Finish my report by Friday", "What can you do?"),
     needs.length > 0 && h("div", { class: "needs" }, needs.map(need)),
     needs.length > 0 && open.length > 0 && h("h3", { class: "soft gap" }, many(open.length, "thing to do", "things to do")),
@@ -645,27 +772,23 @@ function board() {
 }
 const lately = () => S.log.filter((e) => e.kind !== "watch").slice(-3).reverse(); // they know what they added themselves
 function side() {
-  const place = (name, more, on, flip) => h("label", { class: "pick" }, h("span", {}, name, more && h("span", { class: "mut" }, more)), h("input", { type: "checkbox", "aria-label": `Look in ${name}`, checked: on, onchange: flip }));
+  const on = S.apps.filter((a) => a.connected), wrong = on.find((a) => a.trouble);
   return h("div", { class: "places" }, h("h2", { class: "soft" }, "Where I look"),
-    S.folders.map((f) => place(f.label, f.full && "Too many files to follow the deepest ones", f.on, () => act("toggle_folder", { path: f.path }))),
-    S.apps.map((a) => a.connected && !a.refused ? place(a.name, a.trouble || a.who, a.on, () => act("toggle_app", { app: a.id }))
-      : h("div", { class: "pick" }, h("span", {}, a.name, a.refused && h("span", { class: "mut" }, a.trouble)), S.local && glass("Connect", () => say(`Connect ${a.name}`), { "aria-label": `Connect ${a.name}` }))),
-    S.local && h("button", { type: "button", class: "line add", onclick: () => { ui.addAfter = placesNow()?.id ?? ""; act("places"); } }, icon(ICONS.plus, 20, { "stroke-width": 1.8 }), "Add a folder"),
-    lately().length > 0 && h("div", { class: "lately" }, h("header", {}, h("h2", { class: "soft" }, "Lately"), link("See more", () => say("What have you done lately?"))), lately().map((e) => h("div", {}, did(e), h("time", { class: "mut" }, dayName(e.at) === "Today" ? time(e.at) : dayName(e.at))))),
-    h("div", { class: "end" },
-      briefPick(), S.local && h("label", { class: "pick" }, h("span", {}, "Start when I log in"), h("input", { type: "checkbox", checked: S.login, onchange: () => act("login") })),
-      S.local && S.notify.able && h("label", { class: "pick" }, h("span", {}, "Desktop notifications"), h("input", { type: "checkbox", checked: S.notify.on, onchange: () => act("notify") })),
-      link("What have you sent?", () => say("What have you sent?")), S.local && link("Quit Karma", quit)));
+    S.folders.map((f) => h("label", { class: "pick" }, icon(ICONS.folder, 20, { "stroke-width": 1.7 }), h("span", {}, f.label, f.full && h("span", { class: "mut" }, "Too many files to follow the deepest ones")),
+      flip(`Look in ${f.label}`, f.on, () => act("toggle_folder", { path: f.path })))),
+    S.local && h("button", { type: "button", class: "pick add", onclick: () => { openPanel("folders"); pickFolders(FOLDERS.id); } }, icon(ICONS.plus, 20, { "stroke-width": 1.7 }), "Add a folder"),
+    h("button", { type: "button", class: "pick", onclick: () => openPanel("plugins") }, icon(ICONS.plug, 20, { "stroke-width": 1.7 }),
+      h("span", {}, "Plugins", h("span", { class: wrong ? "mut late" : "mut" }, wrong ? wrong.trouble : on.map((a) => a.on ? a.name : `${a.name} (off)`).join(", ") || "None connected yet")), icon(ICONS.right, 16)),
+    lately().length > 0 && h("div", { class: "lately" }, h("header", {}, h("h2", { class: "soft" }, "Lately"), link("See more", () => say("What have you done lately?"))), lately().map((e) => h("div", {}, did(e), h("time", { class: "mut" }, dayName(e.at) === "Today" ? time(e.at) : dayName(e.at))))));
 }
 /** When Karma gives its daily brief. A time that was said in the conversation joins the choices. */
-function briefPick(line = "") {
-  const clock = (at) => new Date(2026, 0, 1, ...at.split(":")).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (at) => new Date(2026, 0, 1, ...at.split(":")).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function briefPick() {
   const times = [...new Set(["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "18:00", "21:00", S.brief].filter(Boolean))].sort();
   const pick = h("select", { "aria-label": "Daily brief", onchange: () => act("brief", { at: pick.value }) }, h("option", { value: "" }, "Off"), times.map((at) => h("option", { value: at }, clock(at))));
   pick.value = S.brief;
-  return h("label", { class: `pick ${line}` }, h("span", {}, "Daily brief"), pick);
+  return setting("Daily brief", "What's due, what needs you, and where to start", pick);
 }
-const placesNow = () => S.messages.findLast((m) => m.kind === "places");
 const panes = {};
 function pane(id, sources, make) {
   const sig = JSON.stringify(sources), now = panes[id];
@@ -673,18 +796,22 @@ function pane(id, sources, make) {
   const node = make(), at = now?.node.contains(document.activeElement) && document.activeElement;
   // These redraw as a whole, so whoever is typing or using the keyboard in one keeps their place
   const row = at && at.closest("[data-row]")?.dataset.row, inRow = (all) => [...((row && all.querySelector(`[data-row="${row}"]`)) || all).querySelectorAll("button, input, textarea")];
-  const was = at && inRow(now.node), select = at && [at.selectionStart, at.selectionEnd];
+  const was = at && inRow(now.node), select = at && [at.selectionStart, at.selectionEnd]; // both null where there is no text
   if (now) replace(now.node, node); else $(id).replaceChildren(node);
   panes[id] = { sig, node };
   const same = at && inRow(node), next = same && same.length === was.length && same[was.indexOf(at)];
   if (next && next.tagName === at.tagName) {
     next.focus({ preventScroll: true });
-    if (at.matches("textarea")) next.setSelectionRange(...select);
+    if (at.matches("textarea, input[type=text]")) next.setSelectionRange(...select);
   }
 }
 function spread() {
   const wide = roomy.matches && S.started, own = (list) => Object.entries(list).filter(([k]) => k.startsWith("board:"));
   $("app").classList.toggle("wide", wide);
+  $("app").classList.toggle("setting", settingUp());
+  $("setup").hidden = !settingUp();
+  $("composer").hidden = !S.started;
+  if (settingUp()) drawSetup();
   if (!wide) return;
   undone ??= S.removed;
   if (!S.removed) undone = fresh = "";
@@ -692,12 +819,68 @@ function spread() {
     const name = fresh = S.removed;
     setTimeout(() => { if (fresh === name) { undone = name; render(); } }, 30000);
   }
-  pane("board", [S.tasks, S.removed !== undone && S.removed, S.busy, S.due, S.first, S.noticed, S.needs.map((m) => [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined]), ui.allDone, own(ui.open), own(ui.editing).map(([k, v]) => [k, v.length])], board);
+  pane("board", [S.tasks, S.removed !== undone && S.removed, S.busy, S.due, S.first, S.noticed, S.guide, S.guide === "tick" && S.brief, S.needs.map((m) => [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined]), ui.allDone, own(ui.open), own(ui.editing).map(([k, v]) => [k, v.length])], board);
   if ($("now")) relabel($("now"), nowLine());
   $("board").classList.toggle("busy", !!S.doing);
-  if (roomier.matches) pane("side", [S.folders, S.apps, S.notify, S.local, S.login, S.brief, lately()], side);
+  if (roomier.matches) pane("side", [S.folders, S.apps, S.local, lately()], side);
 }
 for (const size of [roomy, roomier]) size.addEventListener("change", () => render(true));
+
+/* ---------- the menu and the settings ---------- */
+
+const menu = $("menu"), panel = $("panel");
+menu.addEventListener("beforetoggle", (e) => {
+  if (e.newState !== "open") return;
+  const item = (text, d, onclick) => h("button", { type: "button", onclick: () => { menu.hidePopover(); onclick(); } }, icon(d, 20, { "stroke-width": 1.7 }), text);
+  menu.replaceChildren(...[
+    ...(S?.started ? [item("Settings", ICONS.sliders, () => openPanel("general")), item("Plugins", ICONS.plug, () => openPanel("plugins")), item("What have you sent?", ICONS.plane, () => say("What have you sent?"))] : []),
+    isDark() ? item("Light theme", ICONS.sun, swapTheme) : item("Dark theme", ICONS.moon, swapTheme),
+    S?.local && item("Quit Karma", ICONS.power, quit)].filter(Boolean));
+  menu.firstChild.autofocus = true;
+  const { right, bottom } = $("more").getBoundingClientRect();
+  Object.assign(menu.style, { top: `${bottom + 4}px`, right: `${innerWidth - right}px` });
+});
+menu.addEventListener("keydown", (e) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], all = [...menu.children];
+  if (!step) return;
+  e.preventDefault();
+  all.at((all.indexOf(document.activeElement) + step) % all.length).focus();
+});
+addEventListener("resize", () => menu.hidePopover());
+
+const FOLDERS = { id: "folders" }, PLUGINS = { id: "plugins", app: "" }; // the same cards the thread has, on their own page
+const setting = (name, more, control) => h("label", { class: "pick line" }, h("span", {}, h("b", {}, name), h("span", { class: "mut" }, more)), control);
+const PAGES = {
+  general: { name: "General", from: () => [S.brief, S.notify, S.login, S.icon], draw: () => h("div", { class: "card pad" },
+    briefPick(),
+    S.local && S.notify.able && setting("Desktop notifications", "When I tick something off, need an answer or have a reminder", flip("Desktop notifications", S.notify.on, () => act("notify"))),
+    S.local && setting("Start when I log in", "I start watching on my own, without opening a window", flip("Start when I log in", S.login, () => act("login"))),
+    S.local && h("div", { class: "pick line" }, h("span", {}, h("b", {}, "Karma's icon in your apps"), h("span", { class: "mut" }, "Opens me like any other app, without a terminal")), S.icon ? h("span", { class: "mut have" }, "Added") : glass("Add", () => act("icon"), { "aria-label": "Add Karma's icon to your apps" }))) },
+  folders: { name: "Folders", about: "I see nothing outside these folders.", from: () => placesFrom(FOLDERS), draw: () => placesCard(FOLDERS) },
+  plugins: { name: "Plugins", about: "Connect the apps you work in, and I can tick off what you finish there. I only ever read from them.", from: () => placesFrom(PLUGINS), draw: () => placesCard(PLUGINS) },
+};
+const trouble = () => (offline || ui.notice) && h("p", { class: "late", role: "alert" }, offline ? "I can't reach Karma. Open it again, then try once more." : ui.notice);
+const tidyPanel = () => { ui.notice = ""; ui.given = {}; ui.connect[PLUGINS.id] = ""; if (ui.adding === FOLDERS.id) ui.adding = null; };
+function openPanel(page) {
+  tidyPanel();
+  ui.page = page;
+  delete panes["panel-body"]; // a new page just appears, only changes on the same one glide
+  panel.replaceChildren(
+    h("nav", { "aria-label": "Settings" }, h("h2", { id: "panel-title" }, "Settings"),
+      h("div", {}, Object.entries(PAGES).map(([id, { name }]) => h("button", { type: "button", "aria-current": id === page && "page", autofocus: id === page, onclick: () => { openPanel(id); panel.querySelector("[aria-current]").focus(); } }, name)))),
+    h("div", { id: "panel-body", class: "page", tabindex: -1 }),
+    cross("Close settings", () => panel.close()));
+  if (!panel.open) panel.showModal();
+  render();
+}
+function drawPanel() {
+  if (!panel.open) return;
+  const { name, about, from, draw } = PAGES[ui.page], form = ui.page === "plugins" && connecting(PLUGINS);
+  pane("panel-body", [from(), S.local, offline, ui.notice], () => h("div", {}, h("h3", {}, name), about && !form && h("p", { class: "mut" }, about), draw(), !form && trouble()));
+  if (!panel.contains(document.activeElement)) $("panel-body").focus({ preventScroll: true }); // the button that was pressed is gone
+}
+panel.addEventListener("close", () => { tidyPanel(); render(true); });
+panel.addEventListener("pointerdown", (e) => { if (e.target === panel) panel.close(); }); // beside it
 
 /** Chrome remembers how large Karma's window was. The first time on a computer, make sure that isn't the size of a phone. */
 function stretch() {
@@ -715,17 +898,19 @@ stretch();
 const drawn = new Map();
 function render(force = false) {
   if (!S) { if (offline) $("status").textContent = "Can't reach Karma"; return; }
-  if (ui.addAfter !== undefined && placesNow() && placesNow().id !== ui.addAfter) { ui.adding = placesNow().id; ui.picked = ui.browse = null; delete ui.addAfter; }
+  if (stepDrawn >= 0 && S.started) return land();
   spread();
+  drawPanel();
   const rows = [];
-  if (!S.started) rows.push(...setup().map(([key, node]) => [key, `${key}${S.key}${ui.browse?.path}${[...(ui.picked?.keys() ?? [])]}`, () => node]));
+  if (!S.started && !S.local) rows.push(...elsewhere().map(([key, node]) => [key, key, () => node]));
   const last = S.messages.at(-1)?.id;
   for (const m of S.messages) rows.push([m.id, JSON.stringify(depends(m)), () => build(m)]);
   if (S.started && !S.key && S.local) rows.push(["key", `key${S.rejected}`, () => keyAsk("I need your Sarvam API key to keep going.")]);
+  if (!roomy.matches && !S.needs.length && ["work", "tick"].includes(S.guide)) rows.push(["guide", JSON.stringify([S.guide, S.tasks[0]?.id, S.brief]), () => h("div", {}, guide())]);
   if (S.busy) rows.push(["busy", `busy${S.doing}`, () => h("div", { class: "note working" }, S.doing || "Thinking")]);
   waiting().forEach((text, i) => rows.push([`q${i}`, text, () => h("div", { class: "me" }, h("span", {}, text))]));
   if (offline && waiting().length) rows.push(["qn", "qn", () => h("div", { class: "note" }, "I'll add this when your laptop is back.")]);
-  if (ui.notice) rows.push(["notice", JSON.stringify(ui.notice), () => ui.notice.again ? h("div", { class: "karma" }, micCard(ui.notice)) : talk(ui.notice, null, true)]);
+  if (ui.notice && !panel.open && !settingUp()) rows.push(["notice", JSON.stringify(ui.notice), () => ui.notice.again ? h("div", { class: "karma" }, micCard(ui.notice)) : talk(ui.notice, null, true)]);
   if (S.trouble && (S.key || !S.local)) rows.push(["trouble", S.trouble, () => talk(`${S.trouble} I'll keep trying.`, null, true)]);
 
   const keep = new Set(rows.map(([key]) => key));
@@ -774,25 +959,25 @@ const chosen = () => { try { return localStorage.getItem("karma-theme"); } catch
 function theme() {
   const dark = (chosen() ?? (system.matches ? "dark" : "light")) === "dark";
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  $("theme").setAttribute("aria-label", dark ? "Use light theme" : "Use dark theme");
-  $("theme").replaceChildren(icon(dark ? ICONS.sun : ICONS.moon, 21, { "stroke-width": 1.8 }));
 }
 function fadeTheme() {
   // Gradients can't be animated, so the whole old screen fades into the new one.
   if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return theme();
   document.startViewTransition(theme).ready.catch(() => {}); // cut short by a second click or a hidden window: the theme still changes
 }
-$("theme").onclick = () => {
-  try { localStorage.setItem("karma-theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark"); } catch { /* private mode */ }
+const isDark = () => document.documentElement.dataset.theme === "dark";
+function swapTheme() {
+  try { localStorage.setItem("karma-theme", isDark() ? "light" : "dark"); } catch { /* private mode */ }
   fadeTheme();
-};
+}
 system.addEventListener("change", fadeTheme);
 theme();
+$("more").append(icon(ICONS.dots, 24, { "stroke-width": 3.4 }));
 $("talk").append(h("span", {}, icon(ICONS.wave, 19, { "stroke-width": 2.2 })));
 $("mic").append(icon(ICONS.mic, 20, { "stroke-width": 1.8 }));
 $("send").append(h("span", {}, icon(ICONS.send, 17, { "stroke-width": 2.4 })));
 $("pause").onclick = () => act("pause");
-$("places").onclick = () => act("places");
+$("places").onclick = () => openPanel("folders");
 
 const input = $("message");
 const canRecord = window.isSecureContext && navigator.mediaDevices && window.MediaRecorder;
@@ -815,7 +1000,7 @@ $("composer").onsubmit = (e) => {
 };
 
 document.addEventListener("keydown", (e) => { // on a computer you can just start typing
-  if (roomy.matches && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest("input, textarea, select, dialog")) input.focus();
+  if (roomy.matches && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest("input, textarea, select, dialog, #menu")) input.focus();
 });
 
 let recorder = null;

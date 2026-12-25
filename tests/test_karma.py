@@ -72,10 +72,54 @@ class Base(unittest.TestCase):
         self.settle()
 
 
+class FirstRun(Base):
+    def test_the_guide_goes_from_the_first_task_to_the_first_tick(self):
+        self.assertEqual(self.karma.view()["guide"], "task")
+        self.karma.plan("update my resume")
+        self.assertEqual(self.karma.view()["guide"], "plan")
+        draft = self.karma.state["messages"][-1]
+        self.karma.confirm(draft["id"], draft["name"], draft["checks"], str(self.resume))
+        self.assertEqual(self.karma.view()["guide"], "work")
+        task = self.karma.state["tasks"][0]
+        self.karma.flip(task["id"], task["checks"][1]["id"])
+        self.assertEqual(self.karma.view()["guide"], "work")  # they ticked that one themselves
+        self.edit("Intern, Beta", "Engineer, Acme role\nIntern, Beta")
+        self.assertEqual(self.karma.view()["guide"], "tick")
+
+    def test_a_dropped_plan_goes_back_to_the_first_task(self):
+        self.karma.plan("update my resume")
+        self.karma.drop(self.karma.state["messages"][-1]["id"])
+        self.assertEqual(self.karma.view()["guide"], "task")
+
+    def test_it_never_comes_back_or_shows_up_for_someone_who_knows_karma(self):
+        self.karma.state["guide"] = False
+        self.karma.begin()
+        self.assertEqual(self.karma.view()["guide"], "")
+        self.assertFalse(store.EMPTY["guide"])
+
+
 class Flow(Base):
     def test_finds_the_right_file(self):
         self.karma.plan("update my resume")
         self.assertEqual(self.karma.state["messages"][-1]["options"][0]["label"], "work/resume.md")
+
+    def test_a_file_that_only_looks_alike_is_not_picked(self):
+        for name in ("test_app.c", "apply_window.c", "test_five.py"):
+            (self.work / name).write_text("x\n")
+        self.karma.plan("um, I think the number one should be to apply for five job applications.")
+        self.assertEqual([o["label"] for o in self.karma.state["messages"][-1]["options"]], ["Anywhere I can look"])
+
+    def test_file_names_match_by_whole_words(self):
+        for task, right, wrong in (
+            ("Apply for five job applications", ["Job application tracker.xlsx"], ["app.h", "test_app.c", "apply.py", "five.txt"]),
+            ("Update my resume with my new job", ["ResumeFinal.docx", "Aditya_Resume2025.pdf"], ["sum.py", "me.png"]),
+            ("Finish my lab report", ["labreport.docx", "lab-reports.md", "LabReport2.docx"], ["slab.txt", "reporter.py"]),
+            ("Finish hw3", ["hw3.pdf"], ["hw2.pdf", "3.txt"]),
+            ("Submit the art essay today", ["art_essays.docx"], ["cart.py", "start.sh", "submit.py", "today.md"]),
+        ):
+            self.assertEqual(sorted(files.best_matches(task, right + wrong)), sorted(right), task)
+        for task, best, other in (("Do assignment 2", "assignment2.pdf", "assignment1.pdf"), ("Write chapter three", "chapter_three.md", "chapter_two.md"), ("Finish my lab report", "labreport.docx", "report.md")):
+            self.assertEqual(files.best_matches(task, [other, best]), [best, other])
 
     def test_real_work_ticks_and_a_typo_does_not(self):
         task = self.add()
@@ -956,18 +1000,27 @@ class Doors(Base):
             self.karma.plan("update my resume")
         view = self.karma.view()
         self.assertEqual((view["key"], view["rejected"]), (False, True))
+        status, body, _ = self.ask("POST", "/api/do", {"action": "key", "key": "a-wrong-key-789"}, **cookie)
+        self.assertEqual(status, 400)
+        self.assertIn("didn't accept that key", json.loads(body)["error"])
+        self.assertEqual(os.environ["SARVAM_API_KEY"], "test-key-123")  # a wrong one is never kept
+        self.assertFalse((store.home() / ".env").exists())
         fake_sarvam.Fake.refuse = False
         self.assertEqual(self.ask("POST", "/api/do", {"action": "key", "key": "another-key-456"}, **cookie)[0], 200)
         self.assertTrue(self.karma.view()["key"])
         self.karma.plan("update my resume")
         self.assertEqual(self.karma.state["messages"][-1]["kind"], "draft")
 
+    def test_a_key_is_saved_when_sarvam_cant_be_reached(self):
+        with mock.patch.object(sarvam, "BASE", "http://127.0.0.1:9"):
+            self.assertFalse(sarvam.refuses("another-key-456"))
+
     def test_folders_can_be_shown_and_added_later(self):
         cookie = {"Cookie": f"karma={self.access.secret}"}
         other = self.work.parent / "other"
         other.mkdir()
         for _ in range(2):
-            self.assertEqual(self.ask("POST", "/api/do", {"action": "places"}, **cookie)[0], 200)
+            self.assertEqual(self.ask("POST", "/api/do", {"action": "say", "text": "Where do you look?"}, **cookie)[0], 200)
         self.assertEqual(sum(m.get("kind") == "places" for m in self.karma.state["messages"]), 1)
         self.assertEqual(self.ask("POST", "/api/do", {"action": "folders", "paths": [str(self.work), str(other)]}, **cookie)[0], 200)
         self.assertEqual(self.karma.roots(), [str(self.work), str(other)])
