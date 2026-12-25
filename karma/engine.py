@@ -21,8 +21,10 @@ QUIET = 3.0  # judge only after this long without another save
 SUGGEST_AFTER = 20.0  # offer the missing piece after this long a pause
 SUGGEST_GAP = 3600.0  # leave an unanswered suggestion alone this long before offering another
 RETRY_AFTER = 30.0
-ASK_AGAIN = 600.0
-MAX_EVIDENCE = 24_000
+ASK_AGAIN = 3600.0  # after a "Not yet", leave the question alone this long
+SURER = 0.1  # and then ask again only if Prism has become this much surer
+MAX_EVIDENCE = 24_000  # characters. Prism refuses anything over 32,768 tokens, and a token can be a single character
+MAX_CHANGED = 300  # changed files read for one look; past this, the ones that changed longest ago are left out
 WRITABLE = {".md", ".markdown", ".txt", ".tex", ".rst"}
 
 CHECKS_SCHEMA = {
@@ -133,6 +135,18 @@ def heading_lines(lines):
             fenced = not fenced
         elif not fenced and HEADING.match(line):
             found.append(i)
+    return found
+
+
+def under(text):
+    """Which heading each line stands under."""
+    lines = text.splitlines()
+    heads, found, heading = set(heading_lines(lines)), {}, ""
+    for i, line in enumerate(lines):
+        if i in heads:
+            heading = line.strip()
+        else:
+            found.setdefault(line.strip(), heading)
     return found
 
 
@@ -283,7 +297,7 @@ class Karma:
             first = not self.state["started"]
             self.state["started"] = True
             if first:
-                self.say("Thanks. I send Sarvam your messages and what changes in those folders, with a few lines around it. I skip files that look like secrets and blank out any keys I recognise.")
+                self.say("Thanks. I send Sarvam your messages and the files that change in those folders. I skip files that look like secrets and blank out any keys I recognise.")
                 self.say('What do you want to get done first? You can also ask me "what can you do?" or "what have you sent?"', kind="examples")
 
     def toggle_folder(self, path):
@@ -369,7 +383,7 @@ class Karma:
         options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, found)]
         options.append({"path": "*", "label": "Anywhere I can look"})
         self.say("Here's what I'll look for. I'll tick it myself once I find proof of all of these.", kind="draft",
-                 name=str(plan.get("name") or text).strip()[:80], checks=checks or [""], options=options)
+                 name=str(plan.get("name") or text).strip()[:80], checks=checks or [""], options=options, asked=text)
 
     def confirm(self, message_id, name, checks, target):
         checks = [c.strip()[:120] for c in checks if c.strip()][:8]
@@ -383,6 +397,8 @@ class Karma:
                 raise Problem("That task was already added or dropped.")
             task = {"id": self.store.new_id(), "name": name.strip()[:80] or draft["name"], "target": target, "created": time.time(),
                     "checks": [self.new_check(c) for c in checks], "judged": "", "heads": {}, "changed_at": 0}
+            if name.strip() in ("", draft["name"]):  # their own words say more than the short name. A name they changed says more still
+                task["asked"] = draft.get("asked", "")
             self.baseline(task)
             self.state["tasks"].append(task)
             draft.update(kind="task", text="", task=task["id"])
@@ -399,7 +415,7 @@ class Karma:
                 raise Problem("Add at least one check, so I know what to look for.")
             options = sorted(draft["options"], key=lambda o: o["path"] != target)  # the chosen place first
             self.state["messages"].remove(draft)
-            self.say("Here's what I'll look for now.", kind="draft", name=(str(name or "").strip() or draft["name"])[:80], checks=checks, options=options)
+            self.say("Here's what I'll look for now.", kind="draft", name=(str(name or "").strip() or draft["name"])[:80], checks=checks, options=options, asked=draft.get("asked", ""))
 
     def drop(self, message_id):
         with self.lock:
@@ -432,6 +448,7 @@ class Karma:
             check["by"] = "you"
             check["proof"] = "You marked this done" if check["met"] else "You said this isn't done. I'll ask before I tick it again."
             check["doubted"] = not check["met"]
+            self.close_question(check_id, "Yes, it's done" if check["met"] else "Not yet")
 
     def mark(self, check_id, done):
         """The user says a check is done, or isn't. Unlike flip, saying it twice changes nothing."""
@@ -439,7 +456,7 @@ class Karma:
             task = next((t for t in self.state["tasks"] for c in t["checks"] if c["id"] == check_id), None)
             if not task:
                 raise Problem("That check is no longer there.")
-            asked = next((m for m in self.state["messages"] if m.get("kind") == "ask" and m.get("check") == check_id and not m.get("answer")), None)
+            asked = self.question_about(check_id)
             if asked:
                 self.answer(asked["id"], done)
             elif self.check(task, check_id)["met"] != done:
@@ -455,8 +472,14 @@ class Karma:
                     if yes:
                         task = self.task(message["task"])
                         check = self.check(task, message["check"])
-                        check.update(met=True, by="you", proof="You confirmed it, " + clock())
+                        draft = self.state["suggestions"].get(message.get("draft"))
+                        check.update(met=True, by="you", proof=("You approved my draft, " if draft else "You confirmed it, ") + clock())
+                        if draft:
+                            draft["approved"] = True
                         self.celebrate(task)
+                    else:  # the check may be gone or reworded by now, and then there's nothing to remember
+                        for check in (c for t in self.state["tasks"] for c in t["checks"] if c["id"] == message["check"]):
+                            check["refused"] = {"at": time.time(), "probability": check.get("probability", 0)}
 
     def delete(self, task_id):
         with self.lock:
@@ -568,43 +591,57 @@ class Karma:
         return find
 
     def evidence(self, task):
-        """Everything that changed since the baseline, as one redacted diff. Also says which file changed how."""
+        """What Prism gets to see: what changed since the baseline, then those files as they are now, all redacted.
+
+        Also says which file changed how. The files that have most to do with the task come first, so a busy folder can't crowd them out.
+        """
         before, now, repos, gone = self.compare(task)
         origin, known = self.origins(before, gone), task.get("roots", self.roots())
-        parts, changes, commits = [], [], []
-        for path in sorted(now, key=lambda p: -now[p][0]):
+        wanted = files.words(" ".join([task["name"], task.get("asked", ""), *(c["text"] for c in task["checks"] if not c["met"])]))
+        parts, changes, commits = [], [], []  # parts: how much it has to do with the task, when it changed, what changed, the file now
+
+        def changed(path):
             old = before.get(path)
-            if old and (old[0], old[1]) == now[path]:
-                continue
-            if not old and task["target"] == "*" and now[path][0] / 1e9 < task["created"] and not any(inside(path, root) for root in known):
-                continue  # an old file that a full folder had no room for until now
-            if sum(map(len, parts)) > MAX_EVIDENCE:
-                break  # the rest would be cut off anyway
+            if old:
+                return old[:2] != now[path]
+            # An old file that a full folder had no room for until now isn't new work.
+            return task["target"] != "*" or now[path][0] / 1e9 >= task["created"] or any(inside(path, root) for root in known)
+
+        def show(name, at, change, body=""):
+            parts.append((len(wanted & files.words(f"{name} {change}")), at, change, body))
+
+        def newest(path):
+            return bool(wanted & files.words(os.path.basename(path))), now[path][0]
+
+        for path in sorted(filter(changed, now), key=newest, reverse=True)[:MAX_CHANGED]:
+            old, at = before.get(path), now[path][0]
             name, text = self.label(path), files.read_text(path)
             source = None if old else origin(path, now[path], text)
             if source:
                 old = before[source]
                 moved = f"{'Renamed' if source in gone else 'Copied'} from {self.label(source)}"
                 gone.discard(source)
-                parts.append(f"{name}: {moved}")
+                show(name, at, f"{name}: {moved}")
                 if text is None or key_of(text) == old[2]:
                     changes.append({"path": path, "name": name, "added": [], "binary": text is None, "at": time.time(), "note": moved})
                     continue
             if text is None:
-                parts.append(f"{'Updated' if old else 'New'} file: {name} ({now[path][1]} bytes, not readable as text)")
+                show(name, at, f"{'Updated' if old else 'New'} file: {name} ({now[path][1]} bytes, not readable as text)")
                 changes.append({"path": path, "name": name, "added": [], "binary": True, "at": now[path][0] / 1e9})
                 continue
             earlier = self.store.text(old[2]) if old else ""
             if Path(path).suffix.lower() in WRITABLE:  # a line with a gap still to fill proves nothing yet
-                earlier, text = (re.sub(rf"(?m)^.*{UNFILLED.pattern}.*$\n?", "", t) for t in (earlier, text))
+                earlier, text = (re.sub(rf"(?m)^.*{UNFILLED.pattern}.*$\n?", "", self.without_drafts(path, t)) for t in (earlier, text))
             diff = judge.make_diff(earlier, text, name)
             if not diff:
                 continue
-            added = [line[1:].strip() for line in diff.splitlines()[2:] if line.startswith("+") and line[1:].strip()]
-            parts.append(diff)
-            changes.append({"path": path, "name": name, "added": added, "binary": False, "at": now[path][0] / 1e9})
+            added, cut = ([line[1:].strip() for line in diff.splitlines()[2:] if line.startswith(sign) and line[1:].strip()] for sign in "+-")
+            if not added and not cut:
+                continue  # only blank lines came or went
+            show(name, at, diff, judge.as_it_is(text, added, wanted, name) if earlier else "")  # all of a new file is in the diff already
+            changes.append({"path": path, "name": name, "added": added, "cut": len(cut), "under": under(text), "binary": False, "at": now[path][0] / 1e9})
         for path in sorted(gone):
-            parts.append(f"Deleted file: {self.label(path)}")
+            show(self.label(path), 0, f"Deleted file: {self.label(path)}")
             changes.append({"path": path, "name": self.label(path), "added": [], "binary": False, "at": time.time(), "note": "Deleted"})
         for repo in repos:
             head = task["heads"].get(repo, "")
@@ -612,7 +649,17 @@ class Karma:
             if made:
                 commits.append(judge.show_commits(os.path.basename(repo), made))
                 changes.append({"path": repo, "name": "commit " + made.split()[0], "added": made.splitlines(), "binary": False, "at": time.time()})
-        return "\n\n".join(commits + parts)[:MAX_EVIDENCE], changes  # commits first: they're short, and long diffs get cut
+        return judge.fit(commits, [(score, change, body) for score, _, change, body in sorted(parts, key=lambda p: p[:2], reverse=True)], MAX_EVIDENCE), changes
+
+    def without_drafts(self, path, text):
+        """The text less what Karma wrote in it, until the person has reworded it or said it's right. Its own words prove nothing."""
+        with self.lock:
+            items = list(self.state["suggestions"].values())
+        for item in items:
+            if item["path"] == path and item["status"] == "added" and item["text"] == item.get("drafted") and not item.get("approved"):
+                block = r"\r?\n".join(map(re.escape, item["text"].split("\n")))
+                text = re.sub(rf"(?m)^{block}\r?(?:\n|\Z)", "", text, count=1)  # whole lines, so one that was added to counts as reworded
+        return text
 
     @staticmethod
     def proof(check, changes):
@@ -629,8 +676,14 @@ class Karma:
             return f"{best['name']}: {best['note'][0].lower() + best['note'][1:]}, {clock(best['at'])}"
         if best["binary"]:
             return f"{best['name']} saved, {clock(best['at'])}"
-        line = max(best["added"], key=lambda x: len(wanted & files.words(x)), default="")
-        quote = f': "{line[:70]}"' if line else ""
+        if not best["added"]:
+            return f"{plural(best['cut'], 'line')} taken out of {best['name']}, {clock(best['at'])}"
+
+        def fits(line):  # a line under a heading such as Conclusion is about that, even when it never says so
+            return len(wanted & files.words(f"{line} {best['under'].get(line, '')}")), not HEADING.match(line)
+
+        line = max(best["added"], key=fits)
+        quote = f': "{line[:70]}"' if fits(line)[0] or len(best["added"]) == 1 else ""
         return f"{plural(len(best['added']), 'new line')} in {best['name']}, {clock(best['at'])}{quote}"
 
     def look(self):
@@ -670,8 +723,9 @@ class Karma:
             return
         lines = sum(len(c["added"]) for c in changes)
         what = plural(lines, "changed line") if lines else plural(len(changes), "changed file name")
-        self.store.log_sent("Prism", what, f'To check "{task["name"]}"', evidence)
-        results = judge.judge(task["name"], evidence, [c["text"] for c in unmet])
+        asked, checks = task.get("asked") or task["name"], [c["text"] for c in unmet]
+        self.store.log_sent("Prism", what, f'To check "{task["name"]}"', judge.redact(f"Asked for: {asked}\nChecks: {'; '.join(checks)}\n\n{evidence}"))
+        results = judge.judge(asked, evidence, checks)
         with self.lock:
             if task not in self.state["tasks"]:
                 return
@@ -684,9 +738,9 @@ class Karma:
                     continue
                 if action == "tick":
                     check.update(met=True, by="karma", proof=self.proof(check, changes))
+                    self.close_question(check["id"], "I've seen it since")
                     ticked.append(check)
-                elif action == "ask" and time.time() - check.get("asked", 0) > ASK_AGAIN:
-                    check["asked"] = time.time()
+                elif action == "ask" and self.may_ask(check):
                     self.say(f'I saw changes in {changes[0]["name"]}, but I\'m not sure. Is "{check["text"]}" done?', kind="ask", task=task["id"], check=check["id"])
                     news = (f'Is "{check["text"]}" done?', f'I saw changes for "{task["name"]}", but I\'m not sure. Open Karma to answer.', True)
             if ticked and self.celebrate(task):
@@ -699,6 +753,25 @@ class Karma:
         self.touch()
         if news:  # one for each look, and never for something the user just did in the window
             self.tell(*news)
+
+    def question_about(self, check_id):
+        """The question about this check that still waits for an answer, if any."""
+        return next((m for m in self.state["messages"] if m.get("kind") == "ask" and m.get("check") == check_id and not m.get("answer")), None)
+
+    def close_question(self, check_id, answer):
+        asked = self.question_about(check_id)
+        if asked:
+            asked["answer"] = answer
+
+    def may_ask(self, check):
+        """One question at a time, and after a "Not yet" only when there's a reason to think that has changed."""
+        if self.question_about(check["id"]):
+            return False
+        refused = check.get("refused")
+        if not refused:
+            return True
+        surer = check["probability"] >= refused["probability"] + SURER
+        return time.time() - refused["at"] > ASK_AGAIN and (surer or bool(check.get("doubted")))
 
     def tell(self, title, text, ask=False):
         """News the user didn't ask for: spoken if they're in live mode, a desktop notification if not."""
@@ -789,7 +862,7 @@ class Karma:
                 self.state["messages"] = [m for m in self.state["messages"] if m.get("suggestion") != old]
             sid = self.store.new_id()
             after = str(line.get("after", "")).strip()
-            self.state["suggestions"][sid] = {"task": task_id, "check": check_id, "path": path, "name": self.label(path), "text": text,
+            self.state["suggestions"][sid] = {"task": task_id, "check": check_id, "path": path, "name": self.label(path), "text": text, "drafted": text,
                                               "after": after if after in headings else "", "status": "open", "at": time.time()}
             self.say(f'{lead}: "{check["text"]}" isn\'t done yet. I wrote this for {self.label(path)}:', kind="suggestion", suggestion=sid)
 
@@ -827,7 +900,14 @@ class Karma:
             self.write(path, after)
             item.update(status="added", at=time.time(), text=text, before=before, result=hashlib.sha256(after.encode()).hexdigest())
             gaps = list(dict.fromkeys(UNFILLED.findall(text)))
-            self.say(f"Added to {item['name']}. " + (f"Fill in {listed(gaps)} there, then I'll check it." if gaps else "I'll tick it once I've checked it."))
+            if gaps:
+                self.say(f"Added to {item['name']}. Fill in {listed(gaps)} there, then I'll check it.")
+            elif text != item.get("drafted") or self.settled(item):
+                self.say(f"Added to {item['name']}." + ("" if self.settled(item) else " I'll tick it once I've checked it."))
+            else:  # nobody should mark their own work
+                check = self.check(self.task(item["task"]), item["check"])
+                self.close_question(check["id"], "Not yet")
+                self.say(f"Added. I wrote that one, so you be the judge. Is \"{check['text']}\" done now?", kind="ask", task=item["task"], check=check["id"], draft=sid)
 
     @staticmethod
     def insert(body, heading, text):
@@ -876,8 +956,10 @@ class Karma:
                 for task in self.state["tasks"]:
                     if task["id"] == item["task"]:
                         for check in task["checks"]:
-                            if check["id"] == item["check"] and check["by"] == "karma":
+                            if check["id"] == item["check"] and (check["by"] == "karma" or item.get("approved")):
                                 check.update(met=False, by="", proof="")
+                self.state["messages"] = [m for m in self.state["messages"] if m.get("draft") != sid]
+                item["approved"] = False
             item["status"] = "open"
 
     def told(self, sid):
@@ -926,7 +1008,7 @@ class Karma:
                     "where": "Anywhere I can look" if t["target"] == "*" else self.label(t["target"]),
                     "checks": [{"id": c["id"], "text": c["text"], "met": c["met"], "proof": c["proof"] or "Nothing seen yet"} for c in t["checks"]],
                 })
-            hidden = ("before", "result", "path", "at")
+            hidden = ("before", "result", "path", "at", "drafted", "approved")
             suggestions = {k: {a: b for a, b in v.items() if a not in hidden} for k, v in self.state["suggestions"].items()}
             for item in suggestions.values():
                 if item["status"] == "open" and self.settled(item):

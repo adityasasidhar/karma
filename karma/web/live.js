@@ -1,5 +1,5 @@
 // Live mode: the screen, the microphone and the speaker. karma/live.py decides who speaks when.
-import { ICONS, PETAL, S, after, build, depends, h, icon, notice, pill, replace } from "/app.js";
+import { ICONS, PETAL, S, after, build, depends, h, icon, micTrouble, notice, pill, replace } from "/app.js";
 
 const $ = (id) => document.getElementById(id);
 const box = $("live");
@@ -118,7 +118,7 @@ class Conversation {
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     } catch (error) {
-      return this.end(error.name === "NotFoundError" ? "I couldn't find a microphone." : "I need permission to use the microphone.");
+      return this.end(micTrouble(error, "talk"));
     }
     if (this.over) return this.stream.getTracks().forEach((t) => t.stop());
     try {
