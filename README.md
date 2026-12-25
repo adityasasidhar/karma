@@ -21,6 +21,8 @@ It watches the folders and apps you choose, notices when the work is finished, t
 
 </div>
 
+<img src="docs/desktop.png" alt="Karma on a computer: the places it looks on the left, the list with its proof in the middle, and the conversation on the right">
+
 <table>
   <tr>
     <td width="33%"><img src="docs/add-task.png" alt="Karma turning a request into two checks and picking resume.md to watch"></td>
@@ -57,7 +59,9 @@ python3 -m karma
 
 On Windows, type `py` instead of `python3`.
 
-Karma opens in its own small window if you have Chrome, Chromium, Edge or Brave, and in your default browser otherwise. It asks for your key, then asks which folders it may look in. That's the whole setup.
+Karma opens in its own window if you have Chrome, Chromium, Edge or Brave, and in your default browser otherwise. It asks for your key, then asks which folders it may look in. That's the whole setup.
+
+A computer-size window shows the places Karma looks, your whole list with its proof, and the conversation side by side. Just start typing to add a task. Make the window narrow, or open Karma on a phone, and only the conversation stays.
 
 ### Make it a desktop app
 
@@ -68,7 +72,7 @@ python3 -m karma --install
 This adds Karma to your apps on Linux, macOS or Windows, with its own icon. Open it like any other app. You don't need a terminal again.
 
 - **Closing the window doesn't stop Karma.** It keeps watching, and opening it again brings the window back. There's never more than one copy at work.
-- **To stop it,** tap **Watching** at the top, then **Quit Karma**.
+- **To stop it,** click **Quit Karma** at the bottom left. In a narrow window, it's under **Watching** at the top.
 - **To remove the icon,** run `python3 -m karma --uninstall`. Your tasks stay.
 
 The icon points to the folder Karma is in. If you move that folder, run `--install` again.
@@ -134,7 +138,7 @@ You can also tap the mic and say a task in an Indian language.
 
 ### Live mode
 
-<img src="docs/live.png" width="250" align="right" alt="Live mode: Karma saying what it will look for, with the plan on the screen below">
+<img src="docs/live.png" width="250" align="right" alt="Live mode: Karma showing the list it was asked for, with a task open below">
 
 Tap the wave beside the message box and talk. There's nothing to press between turns.
 
@@ -153,7 +157,7 @@ Saying yes is taken seriously. Before Karma writes in a file, deletes a task or 
 
 <img src="docs/connect.png" width="250" align="right" alt="What waits on Moodle and GitHub, each with an Add button">
 
-Not all work ends up in a file. Say *"connect an app"*, or tap **Watching** at the top. Karma only ever reads from them.
+Not all work ends up in a file. Say *"connect an app"*, or click **Connect** beside its name on the left. Karma only ever reads from them.
 
 | App | What Karma sees | What you need |
 |---|---|---|

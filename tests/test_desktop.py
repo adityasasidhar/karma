@@ -188,6 +188,32 @@ class OneCopy(Base):
                 self.assertEqual(said.getvalue() == "", silent)
 
 
+    def test_the_data_folder_has_one_owner(self):
+        lock = desktop.only_one()
+        other = [sys.executable, "-c", "from karma import desktop; print(bool(desktop.only_one()))"]
+        ask = lambda: subprocess.run(other, cwd=desktop.ROOT, env={**os.environ, "KARMA_HOME": str(store.home())}, capture_output=True, text=True, timeout=30).stdout.strip()
+        self.assertEqual(ask(), "False")
+        lock.close()
+        self.assertEqual(ask(), "True")
+
+    def test_a_second_start_waits_for_one_that_is_still_starting(self):
+        desktop.forget_port()  # it has the data, but doesn't answer yet
+        lock = desktop.only_one()
+        self.addCleanup(lock.close)
+        env = {**os.environ, "HOME": str(store.home()), "USERPROFILE": str(store.home()), "KARMA_HOME": str(store.home()), "SARVAM_API_KEY": "stand-in"}
+        second = subprocess.Popen([sys.executable, "-m", "karma", "--app", "--no-window"], cwd=desktop.ROOT, env=env)
+        self.addCleanup(second.wait)
+        self.addCleanup(second.kill)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            second.wait(2)
+        desktop.note_port(self.port)
+        self.assertEqual(second.wait(20), 0)
+
+    def test_the_server_starts_without_looking_up_names(self):
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("this can take seconds on a Mac")):
+            server.make_server(None, self.access, port=0).server_close()
+
+
 class ForReal(unittest.TestCase):
     def test_two_clicks_make_one_karma(self):
         """Two real starts at the same moment, the way the icon does it."""

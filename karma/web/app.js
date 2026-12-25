@@ -4,7 +4,7 @@ export const PETAL = "M100 97C74 50 71 26 100 4C129 26 126 50 100 97Z";
 export let S = null; // what the laptop last told us
 export const after = []; // run after each redraw
 let offline = false;
-const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, given: {}, signing: false };
+const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, given: {}, signing: false, allDone: false };
 
 /* ---------- building blocks ---------- */
 
@@ -142,7 +142,7 @@ export function replace(old, node) {
   }
   if (folding || Math.abs(height - now) <= 1) return;
   glide(box, { height: [`${height}px`, `${now}px`], overflow: ["clip", "clip"] });
-  if ([".field", ".undo", ".row", ".task"].some((s) => !old.querySelector(s) !== !node.querySelector(s))) for (const part of box.children) if (!part.matches("[data-row], .leaving")) glide(part, { opacity: [0, 1] });
+  if ([".field", ".undo", ".row", ".task"].some((s) => !old.querySelector(s) !== !node.querySelector(s))) for (const part of box.children) if (!part.matches("[data-row], .leaving, .sheet > h2")) glide(part, { opacity: [0, 1] });
 }
 
 const ghosts = h("div", { id: "ghosts", "aria-hidden": "true", inert: true });
@@ -270,6 +270,17 @@ const checkRows = (texts, change, remove, add) => h("div", { class: "checks" },
     texts.length > 1 && cross(`Remove check ${i + 1}`, () => remove(i)))),
   h("button", { type: "button", class: "line add", onclick: add }, icon(ICONS.plus, 24, { "stroke-width": 1.8 }), "Add a check"));
 
+const checkLine = (task, check) => h("div", { class: "check" }, mark(check.met),
+  h("div", {}, h("b", {}, check.text), h("div", { class: "mut" }, check.proof)),
+  glass(check.met ? "That's wrong" : "Mark done", () => act("flip", { task: task.id, check: check.id })));
+const looking = (task) => h("div", { class: "mut" }, `Looking in: ${task.where}`);
+const startEdit = (task, key) => { ui.editing[key] = task.checks.map((c) => ({ id: c.id, text: c.text })); render(); };
+const editor = (task, key, edits) => [
+  checkRows(edits.map((c) => c.text), (i, now) => { edits[i].text = now; }, (i) => { edits.splice(i, 1); render(); }, () => { edits.push({ text: "" }); render(); }),
+  h("div", { class: "row" },
+    pill("Save", async () => { if (await act("edit", { task: task.id, checks: edits })) { delete ui.editing[key]; render(); } }, true),
+    pill("Cancel", () => { delete ui.editing[key]; render(); }))];
+
 function taskRow(task, key, startOpen) {
   const open = ui.open[key] ?? !!startOpen;
   const edits = ui.editing[key];
@@ -288,21 +299,14 @@ function taskRow(task, key, startOpen) {
   if (!open) return row;
   const body = h("div", { class: "body fold" });
   if (edits) {
-    body.append(checkRows(edits.map((c) => c.text), (i, now) => { edits[i].text = now; }, (i) => { edits.splice(i, 1); render(); }, () => { edits.push({ text: "" }); render(); }));
-    body.append(h("div", { class: "row" },
-      pill("Save", async () => { if (await act("edit", { task: task.id, checks: edits })) { delete ui.editing[key]; render(); } }, true),
-      pill("Cancel", () => { delete ui.editing[key]; render(); })));
+    body.append(...editor(task, key, edits));
   } else {
-    for (const check of task.checks) {
-      body.append(h("div", { class: "check" }, mark(check.met),
-        h("div", {}, h("b", {}, check.text), h("div", { class: "mut" }, check.proof)),
-        glass(check.met ? "That's wrong" : "Mark done", () => act("flip", { task: task.id, check: check.id }))));
-    }
+    body.append(...task.checks.map((check) => checkLine(task, check)));
     const next = task.checks.find((c) => !c.met);
-    body.append(h("div", { class: "mut" }, `Looking in: ${task.where}`),
+    body.append(looking(task),
       h("div", { class: "row" },
         next && task.drafts && pill("Draft it for me", () => act("draft", { task: task.id, check: next.id }), true, { disabled: S.busy }),
-        pill("Edit checks", () => { ui.editing[key] = task.checks.map((c) => ({ id: c.id, text: c.text })); render(); }),
+        pill("Edit checks", () => startEdit(task, key)),
         pill("Delete task", () => act("delete", { task: task.id }))));
   }
   row.append(body);
@@ -366,14 +370,16 @@ function placesCard(m) {
     S.apps.map((a) => appRow(m, a)),
     S.local && S.notify.able && h("label", { class: "pick line" }, h("span", {}, "Desktop notifications"), h("input", { type: "checkbox", checked: S.notify.on, onchange: () => act("notify") })),
     S.local && h("div", { class: "row" }, pill("Add a folder", () => { ui.adding = m.id; ui.picked = ui.browse = null; render(); }),
-      pill("Quit Karma", async () => { if ((await act("quit")) || offline) window.close(); })));
+      pill("Quit Karma", quit)));
 }
+async function quit() { if ((await act("quit")) || offline) window.close(); }
 
+const dueRow = (d) => h("div", { class: "line app", "data-row": `due${d.item}` },
+  h("span", {}, h("b", {}, d.name), h("span", { class: "mut" }, [d.where, d.when && `${d.late ? "was due" : "due"} ${d.when}`].filter(Boolean).join(", "))),
+  d.added ? h("span", { class: "mut" }, "On your list") : glass("Add", () => act("track", { item: d.item })));
 function dueCard() {
   if (!S.due.length) return h("div", { class: "card pad mut" }, "Nothing is waiting any more.");
-  return h("div", { class: "card pad" }, S.due.map((d) => h("div", { class: "line app", "data-row": `due${d.item}` },
-    h("span", {}, h("b", {}, d.name), h("span", { class: "mut" }, [d.where, d.when && `${d.late ? "was due" : "due"} ${d.when}`].filter(Boolean).join(", "))),
-    d.added ? h("span", { class: "mut" }, "On your list") : glass("Add", () => act("track", { item: d.item })))));
+  return h("div", { class: "card pad" }, S.due.map(dueRow));
 }
 
 /* ---------- connected apps ---------- */
@@ -520,9 +526,97 @@ function setup() {
   if (!S.key) return [...welcome, ["key", keyAsk("I think with Sarvam's models. Paste your API key to start.")]];
   return [...welcome, ["folders", talk("Where may I look? I see nothing outside the folders you pick.", folderCard())]];
 }
+
+/* ---------- on a computer: the list and the places beside the thread ---------- */
+
+const roomy = matchMedia("(min-width: 900px) and (min-height: 480px)"), roomier = matchMedia("(min-width: 1140px)"); // a phone on its side is wide too, but not tall
+let undone, fresh; // a deletion that's no news here any more, and one that still is
+
+function plot(task) {
+  const key = `board:${task.id}`, edits = ui.editing[key], next = task.checks.find((c) => !c.met), { from, age } = growth(task);
+  return h("article", { class: "plot", "data-row": key }, flower(92, task.met / task.checks.length, from, age),
+    h("div", { class: "about" }, h("h3", {}, task.name), h("div", { class: "mut" }, task.status),
+      edits ? editor(task, key, edits) : [
+        ...task.checks.map((check) => checkLine(task, check)),
+        h("div", { class: "foot" }, looking(task), h("div", { class: "row" },
+          next && task.drafts && glass("Draft it for me", () => act("draft", { task: task.id, check: next.id }), { disabled: S.busy }),
+          glass("Edit checks", () => startEdit(task, key)),
+          glass("Delete", () => act("delete", { task: task.id }), { "aria-label": `Delete ${task.name}` })))]));
+}
+function board() {
+  const open = S.tasks.filter((t) => t.met < t.checks.length), done = S.tasks.filter((t) => t.met === t.checks.length).reverse();
+  const waits = S.due.filter((d) => !d.added), few = ui.allDone ? done : done.slice(0, 6);
+  return h("div", { class: "sheet" },
+    h("h2", {}, open.length ? `${open.length} ${open.length === 1 ? "thing" : "things"} to do` : done.length ? "All done" : "Nothing to do yet"),
+    !open.length && h("p", { class: "mut" }, "Tell me what you need to get done, and I'll put it here. Then just do it. I tick it off when I see the proof."),
+    !open.length && h("div", { class: "idle" }, flower(190, done.length ? 1 : 0)),
+    open.map(plot),
+    S.removed && S.removed !== undone && removedRow(),
+    waits.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, "Waiting for you"), waits.map(dueRow)),
+    done.length > 0 && h("div", { class: "part finished" }, h("h3", { class: "soft" }, "Finished"), few.map((t) => taskRow(t, `board:${t.id}`)),
+      few.length < done.length && link(`Show all ${done.length}`, () => { ui.allDone = true; render(); })));
+}
+function side() {
+  const place = (name, more, on, flip) => h("label", { class: "pick" }, h("span", {}, name, more && h("span", { class: "mut" }, more)), h("input", { type: "checkbox", "aria-label": `Look in ${name}`, checked: on, onchange: flip }));
+  return h("div", { class: "places" }, h("h2", { class: "soft" }, "Where I look"),
+    S.folders.map((f) => place(f.label, f.full && "Too many files to follow the deepest ones", f.on, () => act("toggle_folder", { path: f.path }))),
+    S.apps.map((a) => a.connected && !a.refused ? place(a.name, a.trouble || a.who, a.on, () => act("toggle_app", { app: a.id }))
+      : h("div", { class: "pick" }, h("span", {}, a.name, a.refused && h("span", { class: "mut" }, a.trouble)), S.local && glass("Connect", () => say(`Connect ${a.name}`), { "aria-label": `Connect ${a.name}` }))),
+    S.local && h("button", { type: "button", class: "line add", onclick: () => { ui.addAfter = placesNow()?.id ?? ""; act("places"); } }, icon(ICONS.plus, 20, { "stroke-width": 1.8 }), "Add a folder"),
+    h("div", { class: "end" },
+      S.local && S.notify.able && h("label", { class: "pick" }, h("span", {}, "Desktop notifications"), h("input", { type: "checkbox", checked: S.notify.on, onchange: () => act("notify") })),
+      link("What have you sent?", () => say("What have you sent?")), S.local && link("Quit Karma", quit)));
+}
+const placesNow = () => S.messages.findLast((m) => m.kind === "places");
+const panes = {};
+function pane(id, sources, make) {
+  const sig = JSON.stringify(sources), now = panes[id];
+  if (now?.sig === sig) return;
+  const node = make(), at = now?.node.contains(document.activeElement) && document.activeElement;
+  // These redraw as a whole, so whoever is typing or using the keyboard in one keeps their place
+  const row = at && at.closest("[data-row]")?.dataset.row, inRow = (all) => [...((row && all.querySelector(`[data-row="${row}"]`)) || all).querySelectorAll("button, input, textarea")];
+  const was = at && inRow(now.node), select = at && [at.selectionStart, at.selectionEnd];
+  if (now) replace(now.node, node); else $(id).replaceChildren(node);
+  panes[id] = { sig, node };
+  const same = at && inRow(node), next = same && same.length === was.length && same[was.indexOf(at)];
+  if (next && next.tagName === at.tagName) {
+    next.focus({ preventScroll: true });
+    if (at.matches("textarea")) next.setSelectionRange(...select);
+  }
+}
+function spread() {
+  const wide = roomy.matches && S.started, own = (list) => Object.entries(list).filter(([k]) => k.startsWith("board:"));
+  $("app").classList.toggle("wide", wide);
+  if (!wide) return;
+  undone ??= S.removed;
+  if (!S.removed) undone = fresh = "";
+  else if (S.removed !== undone && S.removed !== fresh) {
+    const name = fresh = S.removed;
+    setTimeout(() => { if (fresh === name) { undone = name; render(); } }, 30000);
+  }
+  pane("board", [S.tasks, S.removed !== undone && S.removed, S.busy, S.due, ui.allDone, own(ui.open), own(ui.editing).map(([k, v]) => [k, v.length])], board);
+  if (roomier.matches) pane("side", [S.folders, S.apps, S.notify, S.local], side);
+}
+for (const size of [roomy, roomier]) size.addEventListener("change", () => render(true));
+
+/** Chrome remembers how large Karma's window was. The first time on a computer, make sure that isn't the size of a phone. */
+function stretch() {
+  try {
+    if (localStorage.getItem("karma-window") || matchMedia("(display-mode: browser)").matches || screen.availWidth < 1000 || !matchMedia("(pointer: fine)").matches) return;
+    localStorage.setItem("karma-window", "set");
+    if (innerWidth >= 900) return;
+    const width = Math.min(1280, screen.availWidth), height = Math.min(840, screen.availHeight);
+    resizeTo(width, height);
+    moveTo(screen.availLeft + (screen.availWidth - width) / 2, screen.availTop + (screen.availHeight - height) / 2);
+  } catch { /* private mode */ }
+}
+stretch();
+
 const drawn = new Map();
 function render(force = false) {
   if (!S) { if (offline) $("status").textContent = "Can't reach Karma"; return; }
+  if (ui.addAfter !== undefined && placesNow() && placesNow().id !== ui.addAfter) { ui.adding = placesNow().id; ui.picked = ui.browse = null; delete ui.addAfter; }
+  spread();
   const rows = [];
   if (!S.started) rows.push(...setup().map(([key, node]) => [key, `${key}${S.key}${ui.browse?.path}${[...(ui.picked?.keys() ?? [])]}`, () => node]));
   const last = S.messages.at(-1)?.id;
@@ -563,7 +657,7 @@ function render(force = false) {
   relabel($("status"), offline ? (S.local ? "Karma isn't running" : "Laptop asleep or offline")
     : !S.started ? "Not watching yet" : S.paused ? "Paused" : !on ? "Not watching"
     : S.local ? `Watching ${on} ${on === 1 ? "place" : "places"}` : "Laptop connected");
-  $("places").disabled = !S.started || offline;
+  $("places").disabled = !S.started || offline || (roomy.matches && roomier.matches); // there the places are on screen already
   $("pause").hidden = !S.started;
   relabel($("pause"), S.paused ? "Start again" : "Pause");
   $("talk").disabled = !S.started || !S.key || offline;
@@ -619,6 +713,10 @@ $("composer").onsubmit = (e) => {
   buttons();
   say(text);
 };
+
+document.addEventListener("keydown", (e) => { // on a computer you can just start typing
+  if (roomy.matches && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest("input, textarea, select, dialog")) input.focus();
+});
 
 let recorder = null;
 function hush(text) { input.placeholder = text; }

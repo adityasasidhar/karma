@@ -26,10 +26,10 @@ def app_browsers():
 
 
 def open_window(url):
-    """A small window of its own where such a browser is installed, otherwise the default browser."""
+    """A window of its own where such a browser is installed, otherwise the default browser."""
     for browser in app_browsers():
         try:
-            subprocess.Popen([browser, f"--app={url}", "--window-size=440,900"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            subprocess.Popen([browser, f"--app={url}", "--window-size=1280,840"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             return
         except OSError:
             continue
@@ -73,8 +73,15 @@ def main():
         return
 
     say = (lambda *words: None) if args.app else print
-    if open_running(args, parser, say):
-        return
+    deadline = time.monotonic() + 20
+    while True:  # the icon may have been clicked twice, or Karma may be on its way out
+        if open_running(args, parser, say):
+            return
+        if lock := desktop.only_one():
+            break
+        if time.monotonic() > deadline:
+            parser.exit(1, "Another Karma is running on the same data, but it doesn't answer. Stop it, then try again.\n")
+        time.sleep(0.25)
     if args.app:
         desktop.settle_in()
     sarvam.load_env(store.home() / ".env")
@@ -87,9 +94,7 @@ def main():
             server = make_server(karma, access, "0.0.0.0" if args.phone else "127.0.0.1", port)
             break
         except OSError:
-            time.sleep(0.5)  # the icon may have been clicked twice, and the other one is just starting
-            if open_running(args, parser, say):
-                return
+            continue
     else:
         parser.exit(1, f"Port {port} is busy. Try another one with --port.\n")
     desktop.note_port(port)
@@ -105,6 +110,7 @@ def main():
         desktop.forget_port()
         karma.stop.set()
         karma.store.save()
+        lock.close()
 
 
 def open_running(args, parser, say):
@@ -113,7 +119,7 @@ def open_running(args, parser, say):
     if not there:
         return False
     if args.phone and not there["phone"]:
-        parser.exit(1, "Karma is already running, but not for phones. In its window, tap Watching and then Quit Karma. Then run this again.\n")
+        parser.exit(1, "Karma is already running, but not for phones. In its window, choose Quit Karma, which is under Watching if the window is narrow. Then run this again.\n")
     say("Karma is already running.")
     codes = iter([there["code"]])
     show_links(there["port"], there["phone"], lambda: next(codes, None) or desktop.running()["code"], not args.no_window, say)

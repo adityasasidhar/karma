@@ -16,6 +16,12 @@ from pathlib import Path
 from . import store
 from .server import proof
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
+
 ROOT = Path(__file__).resolve().parent.parent  # python -m karma is run from here, so a cloned copy works too
 WEB = ROOT / "karma" / "web"
 ABOUT = "The to-do list you never have to update"
@@ -108,6 +114,24 @@ def settle_in():
     os.environ["PATH"] = os.pathsep.join(dict.fromkeys([*now, *(str(folder) for folder in usual if os.path.isdir(folder))]))
     store.home().mkdir(parents=True, exist_ok=True)
     sys.stdout = sys.stderr = open(store.home() / "karma.log", "w", encoding="utf-8", buffering=1)
+
+
+def only_one():
+    """Takes the data folder for this process, or returns None while another Karma has it. The system lets go of it when the process ends, however it ends."""
+    store.home().mkdir(parents=True, exist_ok=True)
+    lock = open(store.home() / "lock", "a+b")
+    try:
+        if fcntl:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    except (BlockingIOError, PermissionError):
+        lock.close()
+        return None
+    except OSError:
+        pass  # a disk that knows no locks: go without
+    return lock
 
 
 def note_port(port):

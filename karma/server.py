@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import socket
+import socketserver
 import sys
 import threading
 import time
@@ -72,6 +73,10 @@ class Access:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"  # on Windows this would let two programs have the same port
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)  # HTTPServer's own also looks up this computer's name, which can take seconds on a Mac
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exception(), ConnectionError):  # a browser that hangs up early is nothing to report
