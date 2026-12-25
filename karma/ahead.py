@@ -359,6 +359,8 @@ class Ahead:
         karma, state, new = self.karma, self.karma.state, []
         with karma.lock:
             for name in karma.apps.on():
+                if not karma.apps.all[name].news:
+                    continue
                 here = {d["item"]: d for d in state["apps"][name]["due"]}
                 known = state["known_due"].get(name)
                 if known is not None:

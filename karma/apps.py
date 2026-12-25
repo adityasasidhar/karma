@@ -1,4 +1,4 @@
-"""The apps Karma can connect to: Gmail, GitHub and Moodle. It only ever reads from them.
+"""The apps Karma can connect to. It only ever reads from them. Gmail, GitHub and Moodle are here, the rest in study.py, work.py and google.py.
 
 Each one answers two questions: what has the user done there since a certain time, and what still waits for them.
 What they did becomes evidence for their tasks, next to the changes in their files.
@@ -37,6 +37,10 @@ LOCAL = {"localhost", "127.0.0.1"}
 class Trouble(ValueError):
     """Something didn't work. The message is shown to the user."""
 
+    def __init__(self, message, code=0):
+        super().__init__(message)
+        self.code = code  # what a web address answered, when it was that
+
 
 class Refused(Trouble):
     """The app doesn't accept the key any more. Trying again won't help, and could lock the account."""
@@ -66,22 +70,67 @@ class StayPut(urllib.request.HTTPRedirectHandler):
 web = urllib.request.build_opener(StayPut)
 
 
-def fetch_json(name, url, data, headers=None):
+def fetch(name, url, data=None, headers=None):
+    """What an address answers, as bytes. With `data` it is sent as a POST."""
     request = urllib.request.Request(url, data, {"User-Agent": "Karma", "Accept": "application/json", **(headers or {})})
     try:
         with web.open(request, timeout=WAIT) as reply:
-            return json.loads(reply.read(MAX_REPLY))
+            return reply.read(MAX_REPLY)
     except urllib.error.HTTPError as error:
         with error:
             if error.code == 401:
                 raise Refused(f"{name} didn't accept that sign-in.") from error
             if error.code in (301, 302, 303, 307, 308):
                 raise Trouble(f"{name} has moved to {flat(error.headers.get('Location'), 120)}. Use that address.") from error
-            raise Trouble(f"{name} answered with error {error.code}.") from error
+            raise Trouble(f"{name} answered with error {error.code}.", error.code) from error
     except ValueError as error:
         raise Trouble(f"I couldn't read what {name} answered.") from error
     except OSError as error:  # no network, no such address, or no answer in time
         raise Trouble(f"I can't reach {name} right now.") from error
+
+
+def fetch_json(name, url, data=None, headers=None):
+    raw = fetch(name, url, data, headers)
+    try:
+        return json.loads(raw)
+    except ValueError as error:
+        raise Trouble(f"I couldn't read what {name} answered.") from error
+
+
+def seconds(stamp):
+    """A time as APIs write it, as seconds."""
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() if stamp else 0.0
+
+
+def utc(at, form="%Y-%m-%dT%H:%M:%SZ"):
+    return datetime.fromtimestamp(at, timezone.utc).strftime(form)
+
+
+def site_of(text, app="Moodle", example="moodle.yourcollege.edu", secret="password"):
+    """The address of a site, from whatever page of it was pasted."""
+    text = text.strip()
+    url = urlsplit(text if "://" in text else f"https://{text}")
+    if not url.hostname or not re.fullmatch(r"[\w.-]+", url.hostname) or ("." not in url.hostname and url.hostname not in LOCAL):
+        raise Trouble(f"Type your {app} site's address, such as {example}.")
+    if url.scheme != "https" and url.hostname not in LOCAL:
+        raise Trouble(f"That address starts with http, so your {secret} could be read on the way. Try it with https.")
+    path = re.sub(r"/(login|my|course|courses|user|users|mod|grade|calendar|message|profile|dashboard|index\.php|\?).*$", "", url.path).rstrip("/")
+    return f"{url.scheme}://{url.netloc.rpartition('@')[2]}{path}"
+
+
+class App:
+    """What every app has, unless it says otherwise."""
+
+    every = 300.0
+    back = 0.0
+    private = False  # its events are about more than work, so with no app named only the ones that share a word go out
+    proves = True  # its own word is enough to tick what waits there
+    waiting = True  # it can say what waits for the user
+    news = True  # something new waiting there is worth a notification
+    form = None  # how to connect it, for the apps the screen has no card of its own for
+
+    def close(self):
+        pass
 
 
 # ---------- Gmail ----------
@@ -109,9 +158,10 @@ def readable(raw):
         return raw
 
 
-class Gmail:
+class Gmail(App):
     id, name, every = "gmail", "Gmail", 60.0
     sees = "emails they send"
+    private, waiting = True, False
     says = "I open only your Sent folder. Sarvam gets an email only when a task looks in Gmail, or when the two share a word."
     back = 3 * 86400.0  # email from before the tasks is kept this long, to spot what the user promised. That happens on this laptop
 
@@ -231,17 +281,12 @@ fragment issue on Issue { number title url createdAt closedAt author { login } r
 """
 
 
-def seconds(stamp):
-    """A time as GitHub writes it, as seconds."""
-    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() if stamp else 0.0
-
-
 def nodes(part):
     """Whatever the token isn't allowed to see comes back as nothing."""
     return [n for n in (part or {}).get("nodes") or [] if n]
 
 
-class GitHub:
+class GitHub(App):
     id, name, every = "github", "GitHub", 60.0
     sees = "pull requests, issues, reviews and pushes on GitHub"
     says = "I look at your pull requests, issues, reviews and pushes, and send Sarvam what's new when a task may need it."
@@ -322,19 +367,7 @@ class GitHub:
 
 # ---------- Moodle ----------
 
-def site_of(text):
-    """The address of a Moodle site, from whatever page of it was pasted."""
-    text = text.strip()
-    url = urlsplit(text if "://" in text else f"https://{text}")
-    if not url.hostname or not re.fullmatch(r"[\w.-]+", url.hostname) or ("." not in url.hostname and url.hostname not in LOCAL):
-        raise Trouble("Type your Moodle site's address, such as moodle.yourcollege.edu.")
-    if url.scheme != "https" and url.hostname not in LOCAL:
-        raise Trouble("That address starts with http, so your password could be read on the way. Try it with https.")
-    path = re.sub(r"/(login|my|course|user|mod|grade|calendar|message|index\.php|\?).*$", "", url.path).rstrip("/")
-    return f"{url.scheme}://{url.netloc.rpartition('@')[2]}{path}"
-
-
-class Moodle:
+class Moodle(App):
     id, name, every = "moodle", "Moodle", 300.0
     sees = "assignments and quizzes they hand in on Moodle"
     says = "I look at your assignments and quizzes, and send Sarvam what you hand in when a task may need it."
@@ -410,7 +443,10 @@ class Apps:
     """Which apps are connected, and what was seen in them."""
 
     def __init__(self, karma):
-        self.karma, self.all = karma, {app.id: app for app in (Gmail(), GitHub(), Moodle())}
+        from . import google, study, work  # here, because they build on what's above
+
+        every = [Gmail(), GitHub(), Moodle(), *study.apps(), *work.apps(), *google.apps()]
+        self.karma, self.all = karma, {app.id: app for app in every}
         self.state = karma.state["apps"]  # app -> who, on, trouble, refused, events, due
         self.file = karma.store.folder / "apps.json"
         try:
@@ -451,8 +487,7 @@ class Apps:
             self.keys.pop(name, None)
             self.save_keys()
             self.state.pop(name, None)
-            if name == "gmail":
-                app.close()
+            app.close()
 
     def toggle(self, name):
         self.find(name)
@@ -470,7 +505,7 @@ class Apps:
                 if not key or not mine or mine["refused"]:
                     return
                 tasks = self.karma.unfinished()
-                recent = time.time() - getattr(app, "back", 0.0)
+                recent = time.time() - app.back
                 since = max(min([t["created"] for t in tasks] + [recent]), time.time() - MAX_BACK)
                 known = {e["id"] for e in mine["events"]}
                 wanted = {c.get("item") for t in tasks for c in t["checks"]}
@@ -525,5 +560,6 @@ class Apps:
 
     def view(self):
         return [{"id": name, "name": app.name, "connected": name in self.keys and name in self.state, "gh": name == "github" and app.able(),
+                 "sees": app.sees, "form": app.form,
                  **{k: self.state.get(name, {}).get(k, blank) for k, blank in (("who", ""), ("on", False), ("trouble", ""), ("refused", False))}}
                 for name, app in self.all.items()]

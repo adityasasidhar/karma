@@ -190,10 +190,22 @@ Not all work ends up in a file. Open **Plugins** on the left or behind the three
 | **Gmail** | Email you send, and what you promised in it. It opens only your Sent folder | An [app password](https://myaccount.google.com/apppasswords), which needs 2-Step Verification |
 | **GitHub** | Your pull requests and their test results, issues, reviews and pushes | GitHub's `gh` command, already signed in, or a read-only token that Karma's link fills in for you |
 | **Moodle** | Assignments and quizzes, and when you hand them in | Your college's Moodle address, username and password |
+| **Calendar** | What's coming in the next two weeks. An event passing never ticks anything | The calendar's secret iCal address |
+| **Codeforces** | Problems you solve | Your handle |
+| **LeetCode** | Your last 20 accepted solutions | Your username |
+| **Canvas** | Assignments, and when you hand them in | An access token, which some colleges switch off |
+| **Classroom** | Coursework, and when you turn it in | Your own Google OAuth client, see below |
+| **Google Drive** | Files you edited, and the start and end of your Docs and Slides | The same, with the Drive API |
+| **Notion** | Pages you edited and tasks you ticked off | A personal access token, or an integration you share pages with |
+| **Todoist** | Tasks you complete, and what's due | Your API token |
+| **GitLab** | Merge requests, issues, reviews and pushes | A token with `read_api` |
+| **Kaggle** | Your submissions to competitions you entered | An API token |
 
 - **Just say it.** "Send the budget to Meera", "get my parser PR merged" or "turn in the physics lab", and Karma looks in the right app.
-- **See what's due.** Ask *"what's due?"* and tap **Add**. Those are ticked the moment GitHub or Moodle says they're done, without asking a model.
+- **See what's due.** Ask *"what's due?"* and tap **Add**. Those are ticked the moment the app says they're done, without asking a model. A calendar can't say that, so for those Karma looks for proof in your work.
 - **A promise doesn't count.** "I'll send it tomorrow" isn't the budget, and a draft on Moodle isn't handed in.
+
+**Google Classroom and Drive** need your own Google app, once. In [Google Cloud](https://console.cloud.google.com), make a project, switch on the Google Classroom API or the Google Drive API, set up the consent screen with yourself as a test user, then make an OAuth client of the kind **Desktop app**. Paste its client ID and secret into Karma, which opens your browser to sign in. While the Google app is in testing, you'll have to connect again every week.
 
 To try Moodle without a college account, use its [public demo](https://school.moodledemo.net).
 
@@ -215,7 +227,7 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 - The text files that change in the folders you picked, while a task is watching them: what changed, and the file as it is now, so Prism can tell whether anything is missing. A long file is cut to about 8,000 characters: lines that mention the task, headings and what's around each change. Files that seem to have nothing to do with the task are cut to 300 characters when others do. Files that don't change are never sent.
 - New commit messages.
 - For a draft, the task, the check, the file's headings and the lines you added.
-- What you did in a connected app, such as *Merged pull request #12*, when a task may need it. For Gmail that's who you wrote to, the subject, the names of attachments and your first 300 characters. If a task looks anywhere, only emails that share a word with it are sent.
+- What you did in a connected app, such as *Merged pull request #12*, when a task may need it. For Gmail that's who you wrote to, the subject, the names of attachments and your first 300 characters. For a Google or Notion document it's the title and part of its text. If a task looks anywhere, emails, documents and Todoist tasks are only sent when they share a word with it.
 - In live mode, everything the microphone picks up while it's on, the conversation, your list with its proof, what's due in your apps, the names of your folders, and the words Karma says out loud. With the mic off, no sound leaves the page.
 
 **Looked at only on your laptop:** your notes and sent email, when Karma searches them for loose ends. One goes to Sarvam only when you tap **Add**, as if you had typed it.
@@ -226,7 +238,7 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 
 **Stays with you:** tasks, file snapshots, your API key and the keys to connected apps live in `~/.local/share/karma`. Your Moodle password is swapped for a key and not kept. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism, Sarvam 105B and Karma's voice is there word for word, with each live conversation as one entry. Voice notes and live mode's sound are listed, but Karma doesn't keep recordings.
 
-**Good to know:** a Gmail app password and `gh`'s sign-in could do more than read, though Karma doesn't. Disconnecting deletes Karma's copy of a key. To cancel the key itself, remove it in your Google or GitHub account.
+**Good to know:** a Gmail app password and `gh`'s sign-in could do more than read, though Karma doesn't. Disconnecting deletes Karma's copy of a key. To cancel the key itself, remove it in that app's settings. A calendar's secret address lets anyone who has it read the calendar.
 
 Karma's own screen is served only to devices you paired, and only to your laptop unless you start it with `--phone`.
 
@@ -257,7 +269,10 @@ karma/
   engine.py     tasks, watching, ticking and drafting
   ahead.py      what Karma says first: briefs, reminders, deadlines and loose ends
   files.py      what Karma may read, and git
-  apps.py       Gmail, GitHub and Moodle, only ever read
+  apps.py       Gmail, GitHub, Moodle and what all apps share, only ever read
+  study.py      calendar, Codeforces, LeetCode and Canvas
+  work.py       GitLab, Todoist, Notion and Kaggle
+  google.py     Google Classroom and Drive, and signing in to them
   judge.py      redaction, diffs and the Prism request
   sarvam.py     the calls to Sarvam
   live.py       live mode: who speaks when, and what Karma does for you
@@ -280,6 +295,10 @@ evals/          checks against the real models
 - Without GitHub connected it sees local commits, not pull requests or test results.
 - Karma looks at Gmail and GitHub about once a minute and at Moodle every five, so a tick can take that long. While no task needs an app, it looks there every half hour.
 - Deadlines and promises are only recognised in English. A task you dictate in another language is translated first, so its deadline counts too.
+- Canvas, Classroom, Drive, GitLab, Todoist, Notion and Kaggle have been tested against stand-ins, not yet with real accounts.
+- LeetCode has no official API, so it could stop working.
+- With a Google or Notion document, any edit puts the whole document up for judging, so a small fix to a finished essay can tick "write the essay".
+- A repeating calendar event that uses an unusual rule may not show up.
 - Moodle works if you sign in with a username and password. If your college sends you to Google or a page of its own, it doesn't yet.
 - Moodle's keys run out after a while, usually twelve weeks. Karma then asks you to connect again.
 - Changing your Google password cancels app passwords, so you'd need a new one.

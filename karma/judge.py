@@ -22,7 +22,7 @@ YES_AT = 0.90  # how sure Prism must be that something said aloud was a yes
 
 SECRETS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
-    re.compile(r"\b(?:sk|hf|ghp|gho|github_pat|xox[bap])[-_][A-Za-z0-9_\-]{12,}"),
+    re.compile(r"\b(?:sk|hf|ghp|gho|github_pat|xox[bap]|glpat|ntn|KGAT)[-_][A-Za-z0-9_\-]{12,}"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"(?i)(?:api[_-]?key|secret|token|passw(?:or)?d)[\"']?\s*[:=]\s*\S+"),
 ]

@@ -80,7 +80,7 @@ What you do:
 
 
 ONLY_FILES = "You only see files in the folders they picked, and their git commits. You can't browse the web or read email, calendars or messages,"
-WITH_APPS = "You only see files in the folders they picked, their git commits, and what they do in the apps named below. You can't browse the web, or read email they get, calendars or messages,"
+WITH_APPS = "You only see files in the folders they picked, their git commits, and what they do in the apps named below. You can't browse the web, or read email they get or messages,"
 
 
 def tool(name, description, needs=(), /, **properties):
@@ -109,7 +109,7 @@ TOOLS = [
 ]
 
 SHOW = next(t for t in TOOLS if t["function"]["name"] == "show")["function"]
-APP_TOOLS = [  # only offered once GitHub or Moodle is connected
+APP_TOOLS = [  # only offered once an app that has things waiting is connected
     tool("show", SHOW["description"], ["what"], what={"type": "string", "enum": [*SHOW["parameters"]["properties"]["what"]["enum"], "due"],
          "description": SHOW["parameters"]["properties"]["what"]["description"] + ". due: what waits for them in their apps"}, task=SHOW["parameters"]["properties"]["task"]),
     tool("track_due", "Put something that waits for them in an app on their list. It needs no plan: the app itself says when it's done.", ["item"], item={**TEXT, "description": "Its number, from the brackets"}),
@@ -833,7 +833,7 @@ class Live:
         return STYLE.replace(ONLY_FILES, WITH_APPS) if self.karma.apps.on() else STYLE
 
     def tools(self):
-        if not {"github", "moodle"} & set(self.karma.apps.on()):
+        if not any(self.karma.apps.all[name].waiting for name in self.karma.apps.on()):
             return TOOLS
         return [t for t in TOOLS if t["function"]["name"] != "show"] + APP_TOOLS
 

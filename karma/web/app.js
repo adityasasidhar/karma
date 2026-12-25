@@ -455,7 +455,9 @@ const LOGOS = {
   github: "M12 .297c-6.630 0-12 5.373-12 12 0 5.303 3.438 9.800 8.205 11.385.6.113.82-.258.82-.577 0-.285-.010-1.040-.015-2.040-3.338.724-4.042-1.610-4.042-1.610C4.422 18.070 3.633 17.700 3.633 17.700c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.070 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.760-1.605-2.665-.300-5.466-1.332-5.466-5.930 0-1.310.465-2.380 1.235-3.220-.135-.303-.540-1.523.105-3.176 0 0 1.005-.322 3.300 1.230.960-.267 1.980-.399 3-.405 1.020.006 2.040.138 3 .405 2.280-1.552 3.285-1.230 3.285-1.230.645 1.653.240 2.873.120 3.176.765.840 1.230 1.910 1.230 3.220 0 4.610-2.805 5.625-5.475 5.920.420.360.810 1.096.810 2.220 0 1.606-.015 2.896-.015 3.286 0 .315.210.690.825.570C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12",
   moodle: "M12 4L0 9.200l12 5.200 9-3.900v6.200h2V9.200zM5 13.200v4.300c0 1.500 3.100 2.900 7 2.900s7-1.400 7-2.900v-4.300l-7 3.100z",
 };
-const logo = (id) => h("div", { class: "logo" }, h("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true" }, h("path", { d: LOGOS[id] })));
+const logo = (app) => h("div", { class: "logo" }, LOGOS[app.id]
+  ? h("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true" }, h("path", { d: LOGOS[app.id] }))
+  : h("b", { "aria-hidden": "true" }, app.name[0]));
 
 const SEES = { gmail: "Email you send", github: "Pull requests, issues, reviews and pushes", moodle: "Assignments and quizzes" };
 const TOKEN = "https://github.com/settings/personal-access-tokens/new?name=Karma&description=Lets+Karma+see+what+you+finished.+Read-only.&contents=read&issues=read&pull_requests=read&statuses=read&actions=read&expires_in=90";
@@ -463,8 +465,8 @@ const connecting = (m) => { const app = S.apps.find((a) => a.id === (ui.connect[
 const openApp = (m, id) => { ui.connect[m.id] = id; ui.given = {}; ui.notice = ""; render(); };
 function appRow(m, a) {
   const again = a.refused && S.local && glass("Connect again", () => openApp(m, a.id));
-  if (!a.connected) return h("div", { class: "line app" }, logo(a.id), h("span", {}, h("b", {}, a.name), h("span", { class: "mut" }, SEES[a.id])), S.local && glass("Connect", () => openApp(m, a.id), { "aria-label": `Connect ${a.name}` }));
-  return h("div", { class: "line app" }, logo(a.id), h("span", {}, h("b", {}, a.name), h("span", { class: a.trouble ? "mut late" : "mut" }, a.trouble || a.who)),
+  if (!a.connected) return h("div", { class: "line app" }, logo(a), h("span", {}, h("b", {}, a.name), h("span", { class: "mut" }, SEES[a.id] ?? a.sees.replace(/ they | their /g, (w) => w === " they " ? " you " : " your ").replace(/^./, (c) => c.toUpperCase()))), S.local && glass("Connect", () => openApp(m, a.id), { "aria-label": `Connect ${a.name}` }));
+  return h("div", { class: "line app" }, logo(a), h("span", {}, h("b", {}, a.name), h("span", { class: a.trouble ? "mut late" : "mut" }, a.trouble || a.who)),
     again || (S.local && glass("Disconnect", () => act("disconnect", { app: a.id }), { "aria-label": `Disconnect ${a.name}` })),
     h("label", { class: "tick" }, flip(`Look in ${a.name}`, a.on, () => act("toggle_app", { app: a.id }))));
 }
@@ -480,7 +482,11 @@ function connectCard(m, app) {
     if (done) { ui.connect[m.id] = ""; ui.given = {}; }
     render();
   };
-  const parts = {
+  const described = ({ steps, link, fields, note }) => [
+    h("div", {}, steps), link && out(...link),
+    ...fields.map((f) => field(f.name, f.label, f.secret ? secret : {})), note && small(note),
+  ];
+  const parts = app.form ? described(app.form) : {
     gmail: () => [
       h("div", {}, "Make an app password for Karma in your Google Account, then paste it here. Your account needs 2-Step Verification for this."),
       out("Open Google's app passwords", "https://myaccount.google.com/apppasswords"),
@@ -555,7 +561,7 @@ const HELP = () => [
   ["I tick it off, with proof", "A file you saved or a commit has to show it's done. If I'm not sure, I ask."],
   ["I can draft what's missing", "Once part of a task is done. It goes in your file only when you tap Add, or clearly say yes out loud."],
   canRecord && ["You can just talk", "Tap the wave beside the mic, and cut in whenever you like."],
-  ["I only look where you let me", "In the folders you pick, and in Gmail, GitHub and Moodle if you connect them. For anything else, open the task and tap Mark done."],
+  ["I only look where you let me", "In the folders you pick, and in the apps you connect. For anything else, open the task and tap Mark done."],
 ].filter(Boolean);
 const reasons = (m) => m.advice && h("div", { class: "mut" }, `${m.advice} ${m.seen ? `I saw ${m.seen}` : ""}`);
 const answers = (m) => h("div", { class: "row" }, pill("Yes, it's done", () => act("answer", { message: m.id, yes: true }), m.lean !== ""), pill("Not yet", () => act("answer", { message: m.id, yes: false })));

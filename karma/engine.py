@@ -65,11 +65,21 @@ PLACES = {  # what the prompt says about each connected app, with an example
     "gmail": ("gmail (emails the user sends)", '"Send Meera the budget" gives the check "Budget is emailed to Meera" and place gmail.'),
     "github": ("github (their pull requests, issues, reviews and pushes)", '"Get my parser PR merged" gives the check "Parser pull request is merged" and place github.'),
     "moodle": ("moodle (assignments and quizzes they hand in)", '"Turn in the physics lab" gives the check "Physics lab is submitted" and place moodle.'),
+    "codeforces": ("codeforces (problems they solve there)", '"Solve 3 Codeforces problems" gives the check "3 Codeforces problems are solved" and place codeforces.'),
+    "leetcode": ("leetcode (problems they solve there)", '"Do two LeetCode questions" gives the check "2 LeetCode problems are solved" and place leetcode.'),
+    "canvas": ("canvas (assignments they hand in)", '"Submit my history essay" gives the check "History essay is submitted" and place canvas.'),
+    "classroom": ("classroom (assignments they turn in on Google Classroom)", '"Turn in the maths worksheet" gives the check "Maths worksheet is turned in" and place classroom.'),
+    "drive": ("drive (Google Docs and Drive files they edit)", '"Write the intro of my report in Google Docs" gives the check "Report has an introduction" and place drive.'),
+    "notion": ("notion (pages they edit and tasks they tick off)", '"Update the meeting notes in Notion" gives the check "Meeting notes are updated" and place notion.'),
+    "todoist": ("todoist (tasks they complete)", '"Finish my Todoist errands" gives the check "Errands are completed" and place todoist.'),
+    "gitlab": ("gitlab (their merge requests, issues, reviews and pushes)", '"Merge my fix on GitLab" gives the check "Fix is merged" and place gitlab.'),
+    "kaggle": ("kaggle (their competition submissions)", '"Submit to the Titanic competition" gives the check "A Titanic submission is made" and place kaggle.'),
 }
 
 
 def checks_request(connected):
     """The prompt and the shape of the answer. Both only mention the apps that are connected."""
+    connected = [name for name in connected if name in PLACES]  # a calendar is never where proof shows up
     if not connected:
         return CHECKS_PROMPT, CHECKS_SCHEMA
     prompt = CHECKS_PROMPT.replace(ONLY_FILES, WITH_APPS.format("; ".join(PLACES[name][0] for name in connected))).replace(
@@ -100,7 +110,7 @@ LINK = re.compile(r"https?://[^\s)<>\"'`]+")
 LISTS = r"(list|tasks|to-?dos?|to-?do list|task list)"
 HEY = r"((hi|hey|hello|ok|okay|so)\b[ ,.!]*)?(karma\b[ ,.!]*)?"
 IT = r"(you|karma|it|this|this app|this thing)"
-APP = r"(gmail|google mail|e-?mail|git ?hub|moodle|apps?)"
+APP = r"(gmail|google mail|e-?mail|git ?hub|git ?lab|moodle|(google )?(calendar|classroom|drive|docs)|code ?forces|leet ?code|canvas|notion|todoist|kaggle|apps?)"
 QUESTIONS = {
     "proof": [r"why", r"why (did|do|is|was|are|have|has|didn't|isn't|haven't)\b.*", r"(the |your )?proof", r"how do you know\b.*",
               r"(show|give) me (the |your |some )?proof\b.*", r"(what's|what is|where's|where is) (the |your )?proof\b.*"],
@@ -181,7 +191,9 @@ def brief_label(at):
 def app_in(text):
     """The app someone names, if any."""
     said = text.lower().replace(" ", "")
-    return next((name for name, forms in {"gmail": ("mail",), "github": ("github",), "moodle": ("moodle",)}.items() if any(f in said for f in forms)), "")
+    names = {"gmail": ("mail",), "drive": ("drive", "docs"),
+             **{name: (name,) for name in ("github", "gitlab", "moodle", "calendar", "classroom", "codeforces", "leetcode", "canvas", "notion", "todoist", "kaggle")}}
+    return next((name for name, forms in names.items() if any(f in said for f in forms)), "")
 
 
 def inside(path, folder):
@@ -449,7 +461,7 @@ class Karma:
             elif asked == "places":
                 self.show_places()
             elif asked == "apps":
-                self.show_places("I only ever read from Gmail, GitHub and Moodle. Connect the ones you use:", app=app_in(text))
+                self.show_places("I only ever read from your apps. Connect the ones you use:", app=app_in(text))
             elif asked == "due":
                 self.in_background(self.show_due)
             elif re.fullmatch(r"(thanks|thank you|thx|ok|okay|nice|great|cool|hi|hello|hey)[\s!.]*", low):
@@ -504,9 +516,9 @@ class Karma:
 
     def show_due(self):
         """What waits for the user in their apps."""
-        on = [self.apps.all[name].name for name in self.apps.on() if name != "gmail"]
+        on = [self.apps.all[name].name for name in self.apps.on() if self.apps.all[name].waiting]
         if not on:
-            self.show_places("Connect GitHub or Moodle, and I can show you what's waiting there.", app="")
+            self.show_places("Connect a calendar, or an app you get work from, and I can show you what's waiting there.", app="")
             return
         with self.at_work(f"Looking at {listed(on)}"):
             self.apps.look_now()
@@ -545,10 +557,12 @@ class Karma:
                 raise Problem("That one is no longer waiting for you.")
             if any(c.get("item") == item for t in self.state["tasks"] for c in t["checks"]):
                 raise Problem("That one is already on your list.")
-            task = self.add_task(due["name"], [{**self.new_check(due["check"]), "item": item}], "@" + due["app"])
+            app = self.apps.all[due["app"]]
+            task = self.add_task(due["name"], [{**self.new_check(due["check"]), "item": item}], "@" + app.id if app.proves else "*")
             self.set_due(task, due["at"])
             self.log("watch", task["name"], task)
-            self.say(f"I'm watching for it. {self.apps.all[due['app']].name} will tell me when it's done.", kind="task", task=task["id"])
+            how = f"{app.name} will tell me when it's done." if app.proves else "I'll look for proof in your work."
+            self.say(f"I'm watching for it. {how}", kind="task", task=task["id"])
             return task
 
     def add_task(self, name, checks, target):
@@ -594,7 +608,7 @@ class Karma:
         paths = [path for root in self.roots() for path in self.walk(root).files]
         options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, paths)]
         options.append({"path": "*", "label": "Anywhere I can look"})
-        options += [{"path": f"@{name}", "label": self.apps.all[name].name} for name in connected]
+        options += [{"path": f"@{name}", "label": self.apps.all[name].name} for name in connected if name in PLACES]
         first = {"files": options[0]["path"], "anywhere": "*"}.get(plan.get("place", "files"), f"@{plan.get('place')}")
         if found and found["path"] in [o["path"] for o in options]:
             first = found["path"]
@@ -772,9 +786,10 @@ class Karma:
         """What the user did in connected apps since this task began, as far as it may matter for it."""
         with self.lock:
             found = [e for name in self.apps.on() if task["target"] in ("*", f"@{name}") for e in self.state["apps"][name]["events"] if e["at"] >= task["created"]]
-            if task["target"] == "*":  # most email has nothing to do with the task, so that stays here
-                about = self.about(task) - {"email", "emailed", "mail", "send", "sent", "subject", "attached", "gmail", "com"}
-                found = [e for e in found if e["app"] != "gmail" or about & files.words(e["text"] + " " + e["more"])]
+            if task["target"] == "*":  # most email, and much else, has nothing to do with the task, so that stays here
+                about = self.about(task) - {"email", "emailed", "mail", "send", "sent", "subject", "attached", "gmail", "com",
+                                            "edited", "page", "notion", "google", "drive", "document", "completed", "todoist"}
+                found = [e for e in found if not self.apps.all[e["app"]].private or about & files.words(e["text"] + " " + e["more"])]
         return sorted(found, key=lambda e: -e["at"])
 
     @staticmethod
@@ -971,7 +986,7 @@ class Karma:
                 marks[task["target"]] = hashlib.sha256(repr((sorted(now.items()), [files.git_head(r) for r in repos])).encode()).hexdigest()
             mark, did = marks[task["target"]], self.done_in_apps(task)
             if did:
-                mark = hashlib.sha256(repr((mark, sorted(e["id"] for e in did))).encode()).hexdigest()
+                mark = hashlib.sha256(repr((mark, sorted((e["id"], e["at"]) for e in did))).encode()).hexdigest()  # a page edited again is new
             cost += time.monotonic() - began
             self.rest = min(MAX_REST, max(TICK_EVERY, cost / MAX_LOAD))
             before = self.seen.get(task["id"])
@@ -993,7 +1008,8 @@ class Karma:
             task["judged"] = mark
             return
         settled = {e["item"]: e for e in reversed(self.done_in_apps(task)) if e["item"]}
-        ask = [c for c in unmet if not c.get("item")]  # for the others the app's own word is enough
+        # For what waits in an app, that app's own word is enough. A calendar has no word to give.
+        ask = [c for c in unmet if not c.get("item") or not self.apps.all[c["item"].split(":")[0]].proves]
         judged = {}
         if ask:
             lines, counts = sum(len(c["added"]) for c in changes if not c.get("app")), Counter(c["app"] for c in changes if c.get("app"))
