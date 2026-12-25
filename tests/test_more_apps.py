@@ -198,7 +198,7 @@ class More(Base):
 
     def test_drive_reads_what_they_edited(self):
         Stand.routes |= {"/drive/about": {"user": {"emailAddress": "asha@example.com"}},
-                         "/drive/files": {"files": [{"id": "d", "name": "Report", "mimeType": "application/vnd.google-apps.document", "modifiedByMeTime": stamp(time.time() + 1)},
+                         "/drive/files": {"files": [{"id": "d", "name": "Report", "mimeType": "application/vnd.google-apps.document", "modifiedByMeTime": stamp(time.time() + 60)},
                                                     {"id": "e", "name": "Theirs", "mimeType": "application/pdf"}]},
                          "/drive/files/d/export": "The tides report."}
         self.sign_in("drive")
