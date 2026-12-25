@@ -1,48 +1,143 @@
+<div align="center">
+
+<img src="karma/web/icon.svg" width="96" alt="">
+
 # Karma
 
-**The to-do list you never have to update.** Tell Karma what you need to do, then just do it. It watches the folders you choose, notices when the work is finished, ticks it off and shows the proof. If something is missing, it drafts the missing piece and adds it when you say so.
+**The to-do list you never have to update.**
 
-Built for the Sarvam Year-End Hackathon, in the Stop Procrastinating track.
+Tell Karma what you need to do, then just do it.<br>
+It watches the folders you choose, notices when the work is finished, ticks it off and shows you the proof.
 
-## Run it
+[![Tests](https://github.com/adityasasidhar/karma/actions/workflows/tests.yml/badge.svg)](https://github.com/adityasasidhar/karma/actions/workflows/tests.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![No dependencies](https://img.shields.io/badge/dependencies-none-17734a)
+![Linux, macOS, Windows](https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-1f1b4d)
+![Powered by Sarvam](https://img.shields.io/badge/powered%20by-Sarvam-F47A1F)
 
-You need Python 3.11 or newer and a [Sarvam API key](https://indus.sarvam.ai/). There is nothing else to install. It's written for Linux, macOS and Windows; on Windows, type `py` instead of `python3`.
+*Built for the Sarvam Year-End Hackathon, in the Stop Procrastinating track.*
+
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Privacy](#what-leaves-your-laptop) · [Testing](#testing) · [Limits](#limits)
+
+</div>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/add-task.png" alt="Karma turning a request into two checks and picking resume.md to watch"></td>
+    <td width="33%"><img src="docs/suggestion.png" alt="Karma having ticked one check and offering a drafted line for the other"></td>
+    <td width="33%"><img src="docs/finished.png" alt="The finished task with a fully lit flower, in the dark theme"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Say what you need</b><br>It becomes checks you can edit.</td>
+    <td align="center"><b>Just work</b><br>Karma ticks, and drafts what's missing.</td>
+    <td align="center"><b>Done</b><br>With proof, and an Undo.</td>
+  </tr>
+</table>
+
+<p align="center"><sub>Screenshots use made-up sample data.</sub></p>
+
+## Why
+
+Keeping a to-do list is a chore of its own. You finish something, forget to tick it, and the list slowly turns into fiction. Karma looks at the work itself, so the list stays true without you touching it.
+
+- **It ticks only on evidence.** A typo fix, a `TODO`, a plan to do it later or a heading with nothing under it shouldn't count.
+- **It shows its proof.** Every tick names the file or commit, the time and, where it can, the line that did it.
+- **It helps with the last bit.** When some of a task is done, it drafts the next missing piece, and writes it only when you tap Add.
+- **You stay in charge.** Overrule any tick, and Karma asks before it ticks that check again.
+
+## Quick start
+
+You need **Python 3.11 or newer** and a **[Sarvam API key](https://indus.sarvam.ai/)**. There is nothing else to install.
 
 ```bash
 git clone https://github.com/adityasasidhar/karma && cd karma
 python3 -m karma
 ```
 
-Karma opens in its own small window, or in your browser if you don't have Chrome, Edge or Brave. It asks for your key and lets you pick folders.
+On Windows, type `py` instead of `python3`.
 
-To use it from your phone as well, run `python3 -m karma --phone` and open the link it prints. Both devices must be on the same Wi-Fi, and it should be a network you trust, because that connection isn't encrypted. Phone browsers only allow the microphone on encrypted pages, so on the phone you type.
+Karma opens in its own small window if you have Chrome, Chromium, Edge or Brave, and in your default browser otherwise. It asks for your key, then asks which folders it may look in. That's the whole setup.
+
+### Options
+
+| Option | What it does |
+|---|---|
+| `--phone` | Also lets a phone on the same Wi-Fi connect |
+| `--port 4747` | Serves on another port |
+| `--no-window` | Prints the link without opening a window |
+
+| Environment variable | What it does |
+|---|---|
+| `SARVAM_API_KEY` | Your key. A `.env` file works too: see [`.env.example`](.env.example) |
+| `KARMA_HOME` | Where Karma keeps its data (default `~/.local/share/karma`) |
+
+### Use it from your phone
+
+```bash
+python3 -m karma --phone
+```
+
+Open the link it prints for your phone. Each link works once, for 10 minutes. Both devices must be on the same Wi-Fi, **and it should be a network you trust, because that connection isn't encrypted.** Phone browsers only allow the microphone on encrypted pages, so on the phone you type.
 
 ## How it works
 
-1. **You add a task.** Sarvam 105B turns it into a few checks, such as "Shows the new job title". You can correct them.
-2. **Karma remembers how your files look now,** so only later work counts.
+```mermaid
+flowchart TD
+    A([You say what you need]) --> B["Sarvam 105B writes the checks"]
+    B --> C["Karma remembers how your files look now"]
+    C --> D([You work, then pause])
+    D --> E["Prism scores each check against what changed"]
+    E -->|90% or more| F["✅ Ticked, with proof"]
+    E -->|50% to 90%| G["❓ Asks you"]
+    E -->|below 50%| D
+    F -->|checks still left| H["✍️ Offers a draft of the missing piece"]
+    H --> D
+```
+
+1. **You add a task.** Sarvam 105B turns it into one to four checks, such as *"Shows the new job title"*. Correct them if you like, and pick a file or let Karma look anywhere you allowed.
+2. **Karma takes a baseline,** so only work done from now on counts.
 3. **You work.** A few seconds after you stop saving, Karma collects what changed, including new commits in any git repository inside those folders.
 4. **Prism judges each check** and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching. A desktop notification tells you, even when Karma's window is closed.
-5. **Something missing?** Sarvam 105B drafts it, leaving gaps like [YOUR DATES] for facts it doesn't have. Nothing is written to your file until you tap Add, and Undo puts it back. Karma won't count a line until its gaps are filled. Suggestions come one at a time.
+5. **Something missing?** Sarvam 105B drafts it, leaving gaps like `[YOUR DATES]` for facts it doesn't have. Nothing is written to your file until you tap **Add**, and **Undo** puts it back. A line doesn't count until its gaps are filled. Suggestions come one at a time.
 
-Got one wrong? Tap "That's wrong", and Karma will ask before it ticks that check again.
+Got one wrong? Tap **That's wrong**. To add a folder, switch one off or turn off notifications, tap **Watching** at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
 
-To add a folder, switch one off, or turn off notifications, tap "Watching" at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
+### Things you can ask
+
+| Say | Karma shows |
+|---|---|
+| "What's on my list?" | Every task and how far along it is |
+| "Why did you tick the resume one?" | The proof |
+| "What have you sent?" | The latest requests to Sarvam |
+| "Add a folder" | Where it may look |
+
+You can also tap the mic and say a task in an Indian language.
+
+### The models
 
 | Sarvam model | What it does here |
 |---|---|
-| Prism | Decides whether a change proves a check is met |
-| Sarvam 105B | Writes the checks and drafts what's missing |
-| Saaras v4 | Turns speech in Indian languages into a task |
+| **Prism** | Decides whether a change proves a check is met |
+| **Sarvam 105B** | Writes the checks and drafts what's missing |
+| **Saaras v4** | Turns speech into a task in English |
 
 ## What leaves your laptop
 
-- Your messages, voice notes, and what changed in the folders you picked, with a few lines around each change. A new file counts as all changes, unless it's a renamed or copied one. For a draft, the file's headings and the lines you added go.
-- Hidden files, links and files named like secrets are never read. Keys and passwords that Karma recognises are blanked out, but no filter catches everything, so don't pick folders full of secrets.
-- Ask "what have you sent?" to read every request, word for word.
-- Tasks and file snapshots stay in `~/.local/share/karma`.
+**Sent to Sarvam:**
 
-## Test it
+- Your messages and voice notes.
+- What changed in the folders you picked, with a few lines around each change, and new commit messages. A new file counts as all changes, unless it's a renamed or copied one.
+- For a draft, the task, the check, the file's headings and the lines you added.
+
+**Never read:** hidden files, links and files named like secrets.
+
+**Blanked out:** keys and passwords that Karma recognises. No filter catches everything, so **don't pick folders full of secrets**.
+
+**Stays with you:** tasks, file snapshots and your API key live in `~/.local/share/karma`. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism and Sarvam 105B is there word for word, and voice notes are listed, though the recording isn't kept.
+
+Karma's own screen is served only to devices you paired, and only to your laptop unless you start it with `--phone`.
+
+## Testing
 
 ```bash
 python3 -m unittest        # no key needed; uses a stand-in for Sarvam
@@ -50,16 +145,37 @@ python3 -m evals.run       # uses your key: real work against fake-outs
 python3 -m evals.drafts    # uses your key: does it draft the piece that's missing?
 ```
 
-The second one is the important one. It checks that typo fixes, placeholders, plans and files that try to talk Karma into a tick are never ticked.
+`evals.run` is the important one. It puts real work next to fake-outs: typo fixes, placeholders, plans, commits that say the fix is still broken, and a file that tries to talk Karma into a tick. It fails if any fake-out gets ticked.
+
+The unit tests run on Linux, macOS and Windows on every push.
+
+## Project layout
+
+```text
+karma/
+  __main__.py   starts the server and opens the window
+  engine.py     tasks, watching, ticking and drafting
+  files.py      what Karma may read, and git
+  judge.py      redaction, diffs and the Prism request
+  sarvam.py     the three calls to Sarvam
+  server.py     the local web server and device pairing
+  store.py      one SQLite file that remembers everything
+  notify.py     desktop notifications
+  web/          the screen, in plain HTML, CSS and JavaScript
+tests/          unit tests and the Sarvam stand-in
+evals/          checks against the real models
+```
 
 ## Limits
 
 - Karma follows up to 20,000 files in each folder you pick, starting from the top, and tells you when there are more. On a big folder or a slow computer it looks less often, to stay light.
 - If you pull other people's new commits, Karma can't tell their work from yours.
-- Karma reads text files and git commits. For other files, such as PDFs, it only sees that they changed.
-- It can write in `.md`, `.txt`, `.tex` and `.rst` files.
+- Karma reads text files up to 200 KB and git commits. For other files, such as PDFs, it only sees that they changed.
+- It can write in `.md`, `.markdown`, `.txt`, `.tex` and `.rst` files.
 - It sees local commits, not pull requests or test results on GitHub.
 - Notifications use what your system already has. On Linux that's `notify-send`, which a few distributions leave out.
 - The laptop must be awake for Karma to notice anything. Tasks sent from a phone meanwhile wait on the phone.
 
-Fonts: Halant and Hind by Indian Type Foundry, under the SIL Open Font License.
+## Credits
+
+Fonts: [Halant](karma/web/fonts/HALANT-LICENSE.txt) and [Hind](karma/web/fonts/HIND-LICENSE.txt) by Indian Type Foundry, under the SIL Open Font License.
