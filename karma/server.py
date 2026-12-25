@@ -10,8 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import files, sarvam, store
+from . import files, sarvam, store, ws
 from .engine import Problem
+from .live import Live
 
 WEB = Path(__file__).parent / "web"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -116,9 +117,22 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 with karma.changed:
                     karma.changed.wait_for(lambda: karma.version != since, timeout=20)
                 return self.reply(200, {**karma.view(), "local": self.is_local()})
+            if url.path == "/api/live":
+                return self.live()
             if url.path == "/api/folders" and self.is_local():
                 return self.folders(query.get("path"))
             return self.refuse(404, "Not found")
+
+        def live(self):
+            # Browsers let any website open a WebSocket to this address, so unlike a page it must say where it comes from.
+            if urlsplit(self.headers.get("Origin", "")).netloc not in names:
+                return self.refuse(403, "Not allowed")
+            if not karma.state["started"] or not sarvam.has_key():
+                return self.refuse(409, "Finish setting Karma up first.")
+            browser = ws.accept(self)
+            if not browser:
+                return self.refuse(400, "This is only for live mode.")
+            Live(karma, browser).run()
 
         def static(self, path):
             name = "index.html" if path == "/" else path.lstrip("/")

@@ -1,5 +1,6 @@
 """Karma's core: add a task, watch the work, judge it, tick it off, suggest what's missing."""
 
+import contextlib
 import difflib
 import functools
 import hashlib
@@ -176,6 +177,8 @@ class Karma:
         self.full = {}  # folder -> whether it holds more files than Karma follows
         self.rest = TICK_EVERY
         self.stop = threading.Event()
+        self.live = None  # the voice conversation going on, if any
+        self.here = threading.local()
 
     # ---------- small helpers ----------
 
@@ -185,7 +188,26 @@ class Karma:
             self.store.save()
             self.changed.notify_all()
 
+    @contextlib.contextmanager
+    def aloud(self):
+        """While live mode acts for the user, what Karma would write is handed back to be spoken. Only cards go in the thread."""
+        self.here.said = said = []
+        try:
+            yield said
+        finally:
+            self.here.said = None
+
     def say(self, text="", role="karma", **extra):
+        said = getattr(self.here, "said", None)
+        if said is not None:
+            said.append({"text": text, "card": None})
+            if "kind" not in extra:
+                return said[-1]
+            said[-1]["card"] = message = self.write_down("", role, **extra)
+            return message
+        return self.write_down(text, role, **extra)
+
+    def write_down(self, text, role, **extra):
         with self.lock:
             message = {"id": self.store.new_id(), "role": role, "text": text, "at": time.time(), **extra}
             self.state["messages"].append(message)
@@ -272,13 +294,18 @@ class Karma:
                         self.cover(path)
                     folder["on"] = not folder["on"]
 
+    def note(self, text):
+        """Put what the user said in the thread."""
+        with self.lock:
+            self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "examples"]
+            return self.write_down(text, "user")
+
     def hear(self, text):
         text = text.strip()[:600]
         if not text:
             return
         with self.lock:
-            self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "examples"]
-            self.say(text, role="user")
+            self.note(text)
             low, asked = text.lower(), question(text)
             if asked == "help":
                 self.show_help()
@@ -289,12 +316,9 @@ class Karma:
             elif asked == "proof":
                 self.show_proof(low)
             elif asked == "list":
-                if self.state["tasks"]:
-                    self.say("Here's everything I'm watching for. Tap one to see the proof or change it.", kind="list")
-                else:
-                    self.say("Nothing yet. Tell me something you need to do.")
+                self.show_list()
             elif asked == "sent":
-                self.say("This is everything I sent to Sarvam. Tap one to read it.", kind="sent")
+                self.show_sent()
                 self.show_places("And this is where I may look:")
             elif asked == "places":
                 self.show_places()
@@ -302,6 +326,15 @@ class Karma:
                 self.say("Anytime." if low[0] in "tognc" else "Hi. What do you need to get done?")
             else:
                 self.in_background(self.plan, text)
+
+    def show_list(self):
+        if self.state["tasks"]:
+            self.say("Here's everything I'm watching for. Tap one to see the proof or change it.", kind="list")
+        else:
+            self.say("Nothing yet. Tell me something you need to do.")
+
+    def show_sent(self):
+        self.say("This is everything I sent to Sarvam. Tap one to read it.", kind="sent")
 
     def show_help(self):
         self.say("Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.", kind="help")
@@ -355,6 +388,19 @@ class Karma:
             draft.update(kind="task", text="", task=task["id"])
             self.say("I'm watching for it. You don't need to tell me when you're done.")
 
+    def replan(self, message_id, name=None, checks=None, target=None):
+        """Change a plan the user hasn't agreed to yet. It becomes a new card, so what's on the screen can't be out of date."""
+        with self.lock:
+            draft = next((m for m in self.state["messages"] if m["id"] == message_id and m.get("kind") == "draft"), None)
+            if not draft:
+                raise Problem("That task was already added or dropped.")
+            checks = [str(c).strip()[:120] for c in (draft["checks"] if checks is None else checks) if str(c).strip()][:8]
+            if not checks:
+                raise Problem("Add at least one check, so I know what to look for.")
+            options = sorted(draft["options"], key=lambda o: o["path"] != target)  # the chosen place first
+            self.state["messages"].remove(draft)
+            self.say("Here's what I'll look for now.", kind="draft", name=(str(name or "").strip() or draft["name"])[:80], checks=checks, options=options)
+
     def drop(self, message_id):
         with self.lock:
             self.state["messages"] = [m for m in self.state["messages"] if m["id"] != message_id]
@@ -386,6 +432,20 @@ class Karma:
             check["by"] = "you"
             check["proof"] = "You marked this done" if check["met"] else "You said this isn't done. I'll ask before I tick it again."
             check["doubted"] = not check["met"]
+
+    def mark(self, check_id, done):
+        """The user says a check is done, or isn't. Unlike flip, saying it twice changes nothing."""
+        with self.lock:
+            task = next((t for t in self.state["tasks"] for c in t["checks"] if c["id"] == check_id), None)
+            if not task:
+                raise Problem("That check is no longer there.")
+            asked = next((m for m in self.state["messages"] if m.get("kind") == "ask" and m.get("check") == check_id and not m.get("answer")), None)
+            if asked:
+                self.answer(asked["id"], done)
+            elif self.check(task, check_id)["met"] != done:
+                self.flip(task["id"], check_id)
+                if done:
+                    self.celebrate(task)
 
     def answer(self, message_id, yes):
         with self.lock:
@@ -628,7 +688,7 @@ class Karma:
                 elif action == "ask" and time.time() - check.get("asked", 0) > ASK_AGAIN:
                     check["asked"] = time.time()
                     self.say(f'I saw changes in {changes[0]["name"]}, but I\'m not sure. Is "{check["text"]}" done?', kind="ask", task=task["id"], check=check["id"])
-                    news = (f'Is "{check["text"]}" done?', f'I saw changes for "{task["name"]}", but I\'m not sure. Open Karma to answer.')
+                    news = (f'Is "{check["text"]}" done?', f'I saw changes for "{task["name"]}", but I\'m not sure. Open Karma to answer.', True)
             if ticked and self.celebrate(task):
                 news = (f"Finished: {task['name']}", ticked[-1]["proof"])
             elif ticked:
@@ -636,10 +696,17 @@ class Karma:
                 left = sum(not c["met"] for c in task["checks"])
                 self.say(f"I ticked {names}. {plural(left, 'check')} left.", kind="task", task=task["id"])
                 news = (f"Ticked: {listed([c['text'] for c in ticked])}", f'{plural(left, "check")} left in "{task["name"]}". {ticked[-1]["proof"]}')
-            wanted = self.state["notify"]
         self.touch()
-        if news and wanted:  # one for each look, and never for something the user just did in the window
-            notify.send(*news)
+        if news:  # one for each look, and never for something the user just did in the window
+            self.tell(*news)
+
+    def tell(self, title, text, ask=False):
+        """News the user didn't ask for: spoken if they're in live mode, a desktop notification if not."""
+        told = f"{title} {text.removesuffix(' Open Karma to answer.')}" if ask else f"{title}. {text}"
+        if self.live and self.live.news(f'They worked on their files, and you noticed. This is the message about it, written to them: "{told}" ' + ("Ask them." if ask else "Tell them, and don't ask anything.")):
+            return
+        if self.state["notify"]:
+            notify.send(title, text)
 
     def celebrate(self, task):
         if not all(c["met"] for c in task["checks"]):
@@ -670,6 +737,8 @@ class Karma:
             try:
                 self.draft(task["id"], missing[0]["id"], "Just one thing" if len(unmet) == 1 else "Next")
                 self.touch()  # show and save it now, not whenever something else happens
+                if self.live:
+                    self.live.news(f'You wrote a draft for "{missing[0]["text"]}". It is on the screen. Say what it says and ask if you should add it.')
             except Problem:
                 pass  # nobody asked for this draft, so a poor one is dropped quietly
             except sarvam.SarvamError:
@@ -729,6 +798,16 @@ class Karma:
         if not found:
             raise Problem("That suggestion is gone.")
         return found
+
+    def redraft(self, sid, text):
+        """Change a draft before it goes in the file."""
+        with self.lock:
+            item = self.suggestion(sid)
+            if item["status"] != "open":
+                raise Problem("That one was already handled.")
+            if not text.strip():
+                raise Problem("There's nothing to add.")
+            item.update(text=text.strip()[:1500], at=time.time())
 
     def apply(self, sid, text):
         with self.lock:

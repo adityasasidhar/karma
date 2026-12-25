@@ -21,10 +21,13 @@
   <main id="thread" aria-live="polite"></main>
   <form id="composer" autocomplete="off">
     <input id="message" type="text" aria-label="Message Karma" placeholder="Message Karma" maxlength="600" enterkeyhint="send">
-    <button id="mic" class="icon" type="button" aria-label="Speak to Karma"></button>
+    <button id="mic" class="icon" type="button" aria-label="Dictate a message"></button>
+    <button id="talk" class="icon" type="button" aria-label="Talk with Karma live" disabled></button>
     <button id="send" class="icon" type="submit" aria-label="Send" hidden></button>
   </form>
 </div>
+<dialog id="live" aria-label="Live mode"></dialog>
 <script src="/app.js" type="module"></script>
+<script src="/live.js" type="module"></script>
 </body>
 </html>

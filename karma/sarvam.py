@@ -1,12 +1,17 @@
-"""The three Sarvam calls Karma makes. Standard library only."""
+"""The calls Karma makes to Sarvam. Standard library only."""
 
+import http.client
 import json
 import os
+import socket
 import time
 import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+
+from . import ws
 
 BASE = os.environ.get("SARVAM_BASE_URL", "https://api.sarvam.ai")
 RETRY_ON = {429, 502, 503}
@@ -34,6 +39,17 @@ def has_key():
     return bool(key) and key != "your_key_here"
 
 
+def refusal(status, detail=""):
+    """The error for an HTTP status Sarvam answered with."""
+    global rejected
+    if status in (401, 403):
+        rejected = True
+        return SarvamError("Sarvam didn't accept the API key.")
+    if status == 402:
+        return SarvamError("Your Sarvam credits have run out.")
+    return SarvamError(f"Sarvam returned {status}: {detail}" if detail else f"Sarvam returned {status}.")
+
+
 def _send(path, data, content_type, attempts=3):
     global rejected
     if not has_key():
@@ -48,13 +64,7 @@ def _send(path, data, content_type, attempts=3):
                 return json.load(response)
         except urllib.error.HTTPError as error:
             if error.code not in RETRY_ON or last:
-                if error.code in (401, 403):
-                    rejected = True
-                    raise SarvamError("Sarvam didn't accept the API key.") from error
-                if error.code == 402:
-                    raise SarvamError("Your Sarvam credits have run out.") from error
-                detail = error.read().decode(errors="replace")[:300]
-                raise SarvamError(f"Sarvam returned {error.code}: {detail}") from error
+                raise refusal(error.code, error.read().decode(errors="replace")[:300]) from error
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
             if last:
                 raise SarvamError("I couldn't reach Sarvam.") from error
@@ -97,3 +107,95 @@ def listen(audio, content_type):
     )
     data = b"".join(parts) + audio + f"\r\n--{mark}--\r\n".encode()
     return _send("/speech-to-text", data, f"multipart/form-data; boundary={mark}").get("transcript", "").strip()
+
+
+def open_socket(path, **settings):
+    """A live connection to one of Sarvam's speech models."""
+    if not has_key():
+        raise SarvamError("No Sarvam API key yet.")
+    try:
+        return ws.connect("ws" + BASE.removeprefix("http") + path + "?" + urlencode(settings), {"api-subscription-key": os.environ["SARVAM_API_KEY"]})
+    except ws.Refused as error:
+        raise refusal(error.status) from error
+    except OSError as error:
+        raise SarvamError("I couldn't reach Sarvam.") from error
+
+
+class Chat:
+    """Sarvam 105B for conversation, word by word. It keeps one connection open, so each reply starts sooner."""
+
+    MODEL = "sarvam-105b-conversations"
+
+    def __init__(self):
+        self.link = None
+
+    def _ask(self, body):
+        if not has_key():
+            raise SarvamError("No Sarvam API key yet.")
+        headers = {"Content-Type": "application/json", "api-subscription-key": os.environ["SARVAM_API_KEY"]}
+        for fresh in (self.link is None, True):  # a connection that sat idle may have been closed meanwhile, so try again on a new one
+            try:
+                if self.link is None:
+                    base = urlsplit(BASE)
+                    kind = http.client.HTTPSConnection if base.scheme == "https" else http.client.HTTPConnection
+                    self.link = kind(base.netloc, timeout=20)
+                link = self.link
+                link.request("POST", "/v2/chat/completions", body, headers)
+                return link.getresponse()
+            except (OSError, http.client.HTTPException) as error:
+                stopped = self.link is not link  # someone hung up on purpose, so don't ask again
+                self.stop()
+                if fresh or stopped:
+                    raise SarvamError("I couldn't reach Sarvam.") from error
+
+    def stream(self, messages, tools=None):
+        """Yields ("text", words) as they come, then ("calls", tool calls) if it wants something done."""
+        body = {"model": self.MODEL, "messages": messages, "stream": True, "max_tokens": 400, "temperature": 0.5}
+        if tools:
+            body["tools"] = tools
+        body = json.dumps(body).encode()
+        reply, calls, whole = self._ask(body), {}, False
+        try:
+            if reply.status in RETRY_ON:  # once, since someone is waiting to hear the answer
+                reply.read()
+                time.sleep(0.5)
+                reply = self._ask(body)
+            if reply.status != 200:
+                raise refusal(reply.status, reply.read().decode(errors="replace")[:300])
+            while line := reply.readline():
+                if not line.startswith(b"data:"):
+                    continue
+                if line[5:].strip() == b"[DONE]":
+                    reply.read()
+                    whole = True
+                    break
+                part = json.loads(line[5:])
+                if "error" in part:
+                    raise SarvamError("Sarvam couldn't finish that answer.")
+                delta = part["choices"][0].get("delta", {}) if part.get("choices") else {}
+                if delta.get("content"):
+                    yield "text", delta["content"]
+                for piece in delta.get("tool_calls") or []:
+                    call = calls.setdefault(piece.get("index", 0), {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                    call["id"] = piece.get("id") or call["id"]
+                    call["function"]["name"] += piece.get("function", {}).get("name") or ""
+                    call["function"]["arguments"] += piece.get("function", {}).get("arguments") or ""
+        except (OSError, http.client.HTTPException, ValueError, KeyError, AttributeError) as error:
+            raise SarvamError("I lost the connection to Sarvam.") from error
+        finally:
+            if not whole:
+                self.stop()  # there may be half a reply left in it
+                reply.close()
+        if calls:
+            yield "calls", [calls[i] for i in sorted(calls)]
+
+    def stop(self):
+        """Hang up, from any thread. The next reply opens a new connection."""
+        link, self.link = self.link, None
+        if link:
+            try:
+                if link.sock:
+                    link.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            link.close()

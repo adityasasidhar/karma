@@ -11,7 +11,8 @@ from pathlib import Path
 
 from . import files
 
-EMPTY = {"folders": [], "started": False, "paused": False, "tasks": [], "messages": [], "suggestions": {}, "notify": True, "next": 1}
+EMPTY = {"folders": [], "started": False, "paused": False, "tasks": [], "messages": [], "suggestions": {}, "notify": True, "next": 1,
+         "voice": {"name": "simran", "speed": "normal", "language": "auto", "hold": False, "last": "en-IN"}}
 
 
 def home():
@@ -97,7 +98,14 @@ class Store:
 
     def log_sent(self, model, what, why, body):
         with self.lock:
-            self.db.execute("insert into sent (at, model, what, why, body) values (?, ?, ?, ?, ?)", (time.time(), model, what, why, body))
+            row = self.db.execute("insert into sent (at, model, what, why, body) values (?, ?, ?, ?, ?)", (time.time(), model, what, why, body)).lastrowid
+            self.db.commit()
+            return row
+
+    def add_to_sent(self, row, more):
+        """A conversation is one entry that grows."""
+        with self.lock:
+            self.db.execute("update sent set body = body || ? where id = ?", (more, row))
             self.db.commit()
 
     def sent(self, limit=30):

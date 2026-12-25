@@ -9,6 +9,7 @@ MODEL = "sarvam-prism"
 
 TICK_AT = 0.90  # at or above: Karma ticks the check by itself
 ASK_AT = 0.50  # from here up to TICK_AT: Karma asks the user
+YES_AT = 0.90  # how sure Prism must be that something said aloud was a yes
 
 SECRETS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
@@ -72,3 +73,22 @@ def judge(task, diff, checks, send=None):
         probability = answers[f"check_{i}"]["noul"]
         results.append({"check": check, "probability": probability, "action": action_for(probability)})
     return results
+
+
+def consent_request(question, asked, reply):
+    """Is what the person said out loud really a yes? Judged apart from the model that does the talking."""
+    return {"model": MODEL, "state": {"assistant_said": redact(asked), "person_replied": redact(reply)}, "questions": {
+        "yes": {"type": "noul", "instructions": question, "criteria": {
+            "true": "The reply clearly says so, in any language",
+            "false": "The reply is unclear, a question, a refusal, a delay, a plan for later, or about something else",
+        }},
+        "but": {"type": "noul", "instructions": "Does the person want something changed, checked or done first, before they agree?", "criteria": {
+            "true": "The reply names a change, a condition or something to do first",
+            "false": "The reply has no condition: it is a plain yes, a plain no, or about something else",
+        }},
+    }}
+
+
+def agreed(answers, sure=YES_AT, plain=False):
+    """Plain means a yes with nothing attached, for things that shouldn't happen until everything is settled."""
+    return answers["yes"]["noul"] >= sure and (not plain or answers["but"]["noul"] < 0.5)

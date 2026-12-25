@@ -17,7 +17,7 @@ It watches the folders you choose, notices when the work is finished, ticks it o
 
 *Built for the Sarvam Year-End Hackathon, in the Stop Procrastinating track.*
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Privacy](#what-leaves-your-laptop) · [Testing](#testing) · [Limits](#limits)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Live mode](#live-mode) · [Privacy](#what-leaves-your-laptop) · [Testing](#testing) · [Limits](#limits)
 
 </div>
 
@@ -42,7 +42,8 @@ Keeping a to-do list is a chore of its own. You finish something, forget to tick
 
 - **It ticks only on evidence.** A typo fix, a `TODO`, a plan to do it later or a heading with nothing under it shouldn't count.
 - **It shows its proof.** Every tick names the file or commit, the time and, where it can, the line that did it.
-- **It helps with the last bit.** When some of a task is done, it drafts the next missing piece, and writes it only when you tap Add.
+- **It helps with the last bit.** When some of a task is done, it drafts the next missing piece, and writes it only when you tap Add or clearly say yes.
+- **You can just talk.** Tap the wave for a spoken conversation, and cut in whenever you like.
 - **You stay in charge.** Overrule any tick, and Karma asks before it ticks that check again.
 
 ## Quick start
@@ -98,7 +99,7 @@ flowchart TD
 2. **Karma takes a baseline,** so only work done from now on counts.
 3. **You work.** A few seconds after you stop saving, Karma collects what changed, including new commits in any git repository inside those folders.
 4. **Prism judges each check** and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching. A desktop notification tells you, even when Karma's window is closed.
-5. **Something missing?** Sarvam 105B drafts it, leaving gaps like `[YOUR DATES]` for facts it doesn't have. Nothing is written to your file until you tap **Add**, and **Undo** puts it back. A line doesn't count until its gaps are filled. Suggestions come one at a time.
+5. **Something missing?** Sarvam 105B drafts it, leaving gaps like `[YOUR DATES]` for facts it doesn't have. Nothing is written to your file until you tap **Add**, or clearly say yes in live mode, and **Undo** puts it back. A line doesn't count until its gaps are filled. Suggestions come one at a time.
 
 Got one wrong? Tap **That's wrong**. To add a folder, switch one off or turn off notifications, tap **Watching** at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
 
@@ -114,13 +115,32 @@ Got one wrong? Tap **That's wrong**. To add a folder, switch one off or turn off
 
 You can also tap the mic and say a task in an Indian language.
 
+### Live mode
+
+<img src="docs/live.png" width="250" align="right" alt="Live mode: Karma saying what it will look for, with the plan on the screen below">
+
+Tap the wave beside the message box and talk. There's nothing to press between turns.
+
+- **Cut in any time.** Karma stops, and remembers how much of its answer you heard. A "mm-hmm" doesn't stop it.
+- **Take your time.** It waits when you stop halfway through a sentence.
+- **Get things done.** Add a task, correct the plan, ask what's left, have a missing piece drafted, tick or delete something, or take it back.
+- **See it too.** Your words appear as you say them, and plans, tasks and drafts show up as cards you can tap. The conversation stays in the chat afterwards.
+- **Hear the news.** When Karma ticks something off while you're in live mode, it tells you.
+- **Speak your language.** It understands and speaks English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu, and follows you when you switch.
+
+The button at the top left has four voices, three speeds and a hold-to-talk switch for noisy places. **Space** turns the mic off and on, or talks while you hold it in hold-to-talk. **Esc** ends the conversation.
+
+Saying yes is taken seriously. Before Karma writes in a file, deletes a task or ticks a check because you said so, Prism separately judges whether you really did. A "maybe" or a "yes, but" isn't enough to write in a file.
+
 ### The models
 
 | Sarvam model | What it does here |
 |---|---|
-| **Prism** | Decides whether a change proves a check is met |
+| **Prism** | Decides whether a change proves a check is met, and whether a spoken yes was really a yes |
 | **Sarvam 105B** | Writes the checks and drafts what's missing |
-| **Saaras v4** | Turns speech into a task in English |
+| **Sarvam 105B Conversations** | Does the talking in live mode, and picks what to do |
+| **Saaras v4** | Turns speech into a task in English, and into words as you speak in live mode |
+| **Bulbul v4 Flash** | Is Karma's voice in live mode |
 
 ## What leaves your laptop
 
@@ -129,12 +149,13 @@ You can also tap the mic and say a task in an Indian language.
 - Your messages and voice notes.
 - What changed in the folders you picked, with a few lines around each change, and new commit messages. A new file counts as all changes, unless it's a renamed or copied one.
 - For a draft, the task, the check, the file's headings and the lines you added.
+- In live mode, everything the microphone picks up while it's on, the conversation, your list with its proof, the names of your folders, and the words Karma says out loud. With the mic off, no sound leaves the page.
 
 **Never read:** hidden files, links and files named like secrets.
 
 **Blanked out:** keys and passwords that Karma recognises. No filter catches everything, so **don't pick folders full of secrets**.
 
-**Stays with you:** tasks, file snapshots and your API key live in `~/.local/share/karma`. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism and Sarvam 105B is there word for word, and voice notes are listed, though the recording isn't kept.
+**Stays with you:** tasks, file snapshots and your API key live in `~/.local/share/karma`. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism, Sarvam 105B and Karma's voice is there word for word, with each live conversation as one entry. Voice notes and live mode's sound are listed, but Karma doesn't keep recordings.
 
 Karma's own screen is served only to devices you paired, and only to your laptop unless you start it with `--phone`.
 
@@ -145,9 +166,12 @@ python3 -m unittest        # no key needed; uses a stand-in for Sarvam
 python3 -m evals.run       # uses your key: real work against fake-outs
 python3 -m evals.drafts    # uses your key: does it draft the piece that's missing?
 python3 -m evals.checks    # uses your key: do the checks match what was asked?
+python3 -m evals.live      # uses your key: ten spoken conversations, in real time
 ```
 
 `evals.run` is the important one. It puts real work next to fake-outs: typo fixes, placeholders, plans, commits that say the fix is still broken, and a file that tries to talk Karma into a tick. It fails if any fake-out gets ticked.
+
+`evals.live` plays someone talking to Karma: cutting in, humming along, pausing mid-sentence, saying "I'll do it tomorrow", and switching to Hindi or Tamil. Add names, such as `python3 -m evals.live draft`, to run only those and save credits.
 
 The unit tests run on Linux, macOS and Windows on every push.
 
@@ -159,7 +183,9 @@ karma/
   engine.py     tasks, watching, ticking and drafting
   files.py      what Karma may read, and git
   judge.py      redaction, diffs and the Prism request
-  sarvam.py     the three calls to Sarvam
+  sarvam.py     the calls to Sarvam
+  live.py       live mode: who speaks when, and what Karma does for you
+  ws.py         WebSockets, for live mode's sound
   server.py     the local web server and device pairing
   store.py      one SQLite file that remembers everything
   notify.py     desktop notifications
@@ -176,6 +202,8 @@ evals/          checks against the real models
 - It can write in `.md`, `.markdown`, `.txt`, `.tex` and `.rst` files.
 - It sees local commits, not pull requests or test results on GitHub.
 - Notifications use what your system already has. On Linux that's `notify-send`, which a few distributions leave out.
+- Live mode works on the laptop only, because phone browsers keep the microphone for encrypted pages. It uses Sarvam credits the whole time the mic is on, so the mic turns itself off after three minutes without a word.
+- Live mode has been tried in Chrome on Linux. If Karma hears itself through your speakers, use headphones or hold-to-talk.
 - The laptop must be awake for Karma to notice anything. Tasks sent from a phone meanwhile wait on the phone.
 
 ## Credits

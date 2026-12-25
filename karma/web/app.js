@@ -1,13 +1,14 @@
 const $ = (id) => document.getElementById(id);
 const thread = $("thread");
-const PETAL = "M100 97C74 50 71 26 100 4C129 26 126 50 100 97Z";
-let S = null; // what the laptop last told us
+export const PETAL = "M100 97C74 50 71 26 100 4C129 26 126 50 100 97Z";
+export let S = null; // what the laptop last told us
+export const after = []; // run after each redraw
 let offline = false;
 const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "" };
 
 /* ---------- building blocks ---------- */
 
-function h(tag, props = {}, ...children) {
+export function h(tag, props = {}, ...children) {
   const svg = ["svg", "path", "circle", "g", "rect"].includes(tag);
   const el = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
@@ -19,9 +20,12 @@ function h(tag, props = {}, ...children) {
   el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
   return el;
 }
-const icon = (d, size = 20, extra = {}) =>
+export const icon = (d, size = 20, extra = {}) =>
   h("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", ...extra }, h("path", { d }));
-const ICONS = {
+export const ICONS = {
+  wave: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4",
+  mute: "M9 9v2a3 3 0 0 0 4.500 2.600M15 11V6a3 3 0 0 0-5.700-1.300M5 11a7 7 0 0 0 10.600 6M19 11a7 7 0 0 1-.600 2.800M12 18v3M4 4l16 16",
+  sliders: "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4",
   mic: "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3",
   send: "M12 20V5M5.5 11.5L12 5l6.5 6.5",
   down: "M6 9l6 6 6-6",
@@ -55,7 +59,7 @@ function fullBloom(task) {
   if (age < 2000) { svg.setAttribute("class", "bloom"); svg.style.animationDelay = `${Math.round(-age)}ms`; }
   return h("div", { class: "flower" }, svg);
 }
-const pill = (text, onclick, main = false, extra = {}) => h("button", { type: "button", class: main ? "pill main" : "pill", onclick, ...extra }, text);
+export const pill = (text, onclick, main = false, extra = {}) => h("button", { type: "button", class: main ? "pill main" : "pill", onclick, ...extra }, text);
 const glass = (text, onclick) => pill(text, onclick, false, { class: "pill glass" });
 const link = (text, onclick) => h("button", { type: "button", class: "link", onclick }, text);
 const cross = (label, onclick) => h("button", { type: "button", class: "icon", "aria-label": label, onclick }, icon(ICONS.cross, 14, { "stroke-width": 2.6 }));
@@ -83,7 +87,7 @@ const foldOf = (row) => row.querySelector(":scope > .fold");
 const marksOf = (row) => [...row.querySelectorAll(".check > svg")];
 const isOpen = (row) => !!row.querySelector('[aria-expanded="true"]');
 
-function replace(old, node) {
+export function replace(old, node) {
   const list = old.querySelector(".scroll"), at = list?.scrollTop, title = old.querySelector("h2")?.textContent;
   const rows = new Map(), height = tall(boxOf(old)), opacity = getComputedStyle(old).opacity, top = old.getBoundingClientRect().top, boxTop = boxOf(old).getBoundingClientRect().top;
   for (const row of old.querySelectorAll("[data-row]")) {
@@ -387,12 +391,13 @@ const keyAsk = (text) => talk(S.rejected ? "Paste another API key to keep going.
 
 const talk = (text, card, error) => h("div", { class: `karma stack${error ? " error" : ""}` }, text && h("p", {}, text), card);
 const tries = (...texts) => h("div", { class: "row" }, texts.map((x) => pill(x, () => say(x))));
-const HELP = [
+const HELP = () => [
   ["I tick it off, with proof", "A file you saved or a commit has to show it's done. If I'm not sure, I ask."],
-  ["I can draft what's missing", "Once part of a task is done. It goes in your file only when you tap Add."],
+  ["I can draft what's missing", "Once part of a task is done. It goes in your file only when you tap Add, or clearly say yes out loud."],
+  canRecord && ["You can just talk", "Tap the wave beside the mic, and cut in whenever you like."],
   ["I only look in the folders you pick", "I can't see websites, email or calls. For those, open the task and tap Mark done."],
-];
-function build(m) {
+].filter(Boolean);
+export function build(m) {
   if (m.role === "user") return h("div", { class: "me" }, h("span", {}, m.text));
   const task = m.task && S.tasks.find((t) => t.id === m.task);
   switch (m.kind) {
@@ -407,12 +412,12 @@ function build(m) {
     case "places": return talk(m.text, placesCard(m));
     case "examples": return talk(m.text, tries("Update my resume", "Finish my README"));
     case "help": return talk(m.text, h("div", { class: "stack" },
-      h("div", { class: "card pad" }, HELP.map(([what, more]) => h("div", {}, h("b", {}, what), h("div", { class: "mut" }, more)))),
+      h("div", { class: "card pad" }, HELP().map(([what, more]) => h("div", {}, h("b", {}, what), h("div", { class: "mut" }, more)))),
       S.started && tries("Update my resume", "Finish my README", "What's on my list?")));
     default: return talk(m.text, null, m.error);
   }
 }
-function depends(m) {
+export function depends(m) {
   // Whatever this message draws from. It is redrawn only when this changes, so typing is never interrupted.
   const own = Object.entries(ui.open).filter(([k]) => k.startsWith(m.id));
   const edits = Object.entries(ui.editing).filter(([k]) => k.startsWith(m.id)).map(([k, v]) => [k, v.length]);
@@ -480,8 +485,11 @@ function render(force = false) {
   $("places").disabled = !S.started || offline;
   $("pause").hidden = !S.started;
   relabel($("pause"), S.paused ? "Start again" : "Pause");
+  $("talk").disabled = !S.started || !S.key || offline;
   ready = true;
+  for (const run of after) run();
 }
+export function notice(text) { ui.notice = text; render(true); }
 
 /* ---------- header and composer ---------- */
 
@@ -504,6 +512,7 @@ $("theme").onclick = () => {
 };
 system.addEventListener("change", fadeTheme);
 theme();
+$("talk").append(h("span", {}, icon(ICONS.wave, 19, { "stroke-width": 2.2 })));
 $("mic").append(icon(ICONS.mic, 20, { "stroke-width": 1.8 }));
 $("send").append(h("span", {}, icon(ICONS.send, 17, { "stroke-width": 2.4 })));
 $("pause").onclick = () => act("pause");
@@ -514,8 +523,8 @@ const canRecord = window.isSecureContext && navigator.mediaDevices && window.Med
 function buttons() {
   const typed = !!input.value.trim(), swapped = $("send").hidden === typed;
   $("send").hidden = !typed;
-  $("mic").hidden = typed || !canRecord;
-  if (swapped) glide($(typed ? "send" : "mic"), { opacity: [0, 1], transform: ["scale(.6)", "none"] }, { duration: 220 });
+  $("mic").hidden = $("talk").hidden = typed || !canRecord;
+  if (swapped) for (const id of typed ? ["send"] : ["mic", "talk"]) glide($(id), { opacity: [0, 1], transform: ["scale(.6)", "none"] }, { duration: 220 });
 }
 input.oninput = buttons;
 buttons();
