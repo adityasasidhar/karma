@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFC79A" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10131B" media="(prefers-color-scheme: dark)">
+<title>Karma</title>
+<link rel="manifest" href="/karma.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <button id="theme" class="icon" type="button" aria-label="Use dark theme"></button>
+    <div class="brand"><h1><span id="logo"></span>Karma</h1><div id="status" role="status">Connecting</div></div>
+    <button id="pause" class="pill" type="button" hidden>Pause</button>
+  </header>
+  <main id="thread" aria-live="polite"></main>
+  <form id="composer" autocomplete="off">
+    <input id="message" type="text" aria-label="Message Karma" placeholder="Message Karma" maxlength="600" enterkeyhint="send">
+    <button id="mic" class="icon" type="button" aria-label="Speak to Karma"></button>
+    <button id="send" class="icon" type="submit" aria-label="Send" hidden></button>
+  </form>
+</div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,227 @@
+"""A small web server for Karma's own screen. Only devices you paired can use it."""
+
+import hmac
+import json
+import os
+import secrets
+import socket
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import files, sarvam, store
+from .engine import Problem
+
+WEB = Path(__file__).parent / "web"
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".png": "image/png"}
+MAX_BODY = 12_000_000
+PAIR_SECONDS = 600
+
+
+def lan_address():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))  # picks a network card; nothing is sent
+            return probe.getsockname()[0]
+        except OSError:
+            return None
+
+
+class Access:
+    """One lasting secret for paired devices, and short single-use codes to pair a new one."""
+
+    def __init__(self):
+        path = store.home() / "device.key"
+        if not path.exists():
+            path.touch(mode=0o600)
+            path.write_text(secrets.token_urlsafe(32))
+        self.secret = path.read_text().strip()
+        self.codes = {}
+
+    def new_code(self):
+        code = secrets.token_urlsafe(16)
+        self.codes[code] = time.time() + PAIR_SECONDS
+        return code
+
+    def redeem(self, code):
+        return self.codes.pop(code, 0) > time.time()
+
+    def allows(self, cookie):
+        for part in (cookie or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == "karma" and hmac.compare_digest(value.encode(), self.secret.encode()):
+                return True
+        return False
+
+
+def make_server(karma, access, host="127.0.0.1", port=4747):
+    names = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    if host != "127.0.0.1" and lan_address():
+        names.add(f"{lan_address()}:{port}")
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "Karma"
+        sys_version = ""
+
+        def log_message(self, *args):
+            pass
+
+        def reply(self, status, body=b"", kind="application/json", extra=()):
+            if not isinstance(body, bytes):
+                body = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            for name, value in extra:
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def refuse(self, status, text):
+            self.close_connection = True
+            self.reply(status, {"error": text}, extra=[("Connection", "close")])
+
+        def known_host(self):
+            # Stops other websites from reaching Karma through DNS tricks.
+            return self.headers.get("Host", "") in names
+
+        def is_local(self):
+            return self.client_address[0] == "127.0.0.1"
+
+        def do_GET(self):
+            if not self.known_host():
+                return self.refuse(403, "Open Karma at the address it printed.")
+            url = urlsplit(self.path)
+            query = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if url.path == "/pair":
+                if not access.redeem(query.get("code", "")):
+                    return self.reply(403, b"This link has expired. Run karma again for a new one.", "text/plain; charset=utf-8")
+                cookie = f"karma={access.secret}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
+                # A page, not a redirect: strict cookies aren't sent on a redirect that began elsewhere.
+                page = b'<!doctype html><meta http-equiv="refresh" content="0;url=/"><title>Karma</title>'
+                return self.reply(200, page, TYPES[".html"], [("Set-Cookie", cookie)])
+            if not url.path.startswith("/api/"):
+                return self.static(url.path)
+            if not access.allows(self.headers.get("Cookie")):
+                return self.refuse(401, "This device isn't paired with Karma yet.")
+            if url.path == "/api/state":
+                since = int(query["since"]) if query.get("since", "").isdigit() else 0
+                with karma.changed:
+                    karma.changed.wait_for(lambda: karma.version != since, timeout=20)
+                return self.reply(200, {**karma.view(), "local": self.is_local()})
+            if url.path == "/api/folders" and self.is_local():
+                return self.folders(query.get("path"))
+            return self.refuse(404, "Not found")
+
+        def static(self, path):
+            name = "index.html" if path == "/" else path.lstrip("/")
+            file = (WEB / name).resolve()
+            if WEB.resolve() not in file.parents or not file.is_file() or file.suffix not in TYPES:
+                return self.refuse(404, "Not found")
+            return self.reply(200, file.read_bytes(), TYPES[file.suffix])
+
+        def folders(self, path):
+            home = Path.home().resolve()
+            here = Path(path).expanduser().resolve() if path else home
+            if here != home and home not in here.parents:
+                here = home
+            inside = []
+            try:
+                for entry in sorted(os.scandir(here), key=lambda e: e.name.lower()):
+                    if entry.is_dir(follow_symlinks=False) and not entry.name.startswith(".") and entry.name not in files.SKIP_DIRS:
+                        inside.append({"name": entry.name, "path": entry.path})
+            except OSError:
+                pass
+            up = "" if here == home else str(here.parent)
+            return self.reply(200, {"path": str(here), "label": str(here).replace(str(home), "~", 1), "up": up, "home": here == home, "folders": inside[:200]})
+
+        def do_POST(self):
+            origin = self.headers.get("Origin")
+            if not self.known_host() or (origin and urlsplit(origin).netloc not in names):
+                return self.refuse(403, "Not allowed")
+            if not access.allows(self.headers.get("Cookie")):
+                return self.refuse(401, "This device isn't paired with Karma yet.")
+            size = self.headers.get("Content-Length", "")
+            if not size.isdigit() or int(size) > MAX_BODY:
+                return self.refuse(413, "That's too large.")
+            body, kind = self.rfile.read(int(size)), self.headers.get("Content-Type", "")
+            try:
+                if self.path == "/api/voice" and kind.startswith("audio/"):
+                    if len(body) < 1000:
+                        raise Problem("I didn't catch anything. Try again.")
+                    karma.store.log_sent("Saaras", "A voice note", "To turn your speech into text", "")
+                    text = sarvam.listen(body, kind)
+                    karma.touch()
+                    return self.reply(200, {"text": text})
+                if self.path == "/api/do" and kind.startswith("application/json"):
+                    result = self.act(json.loads(body)) or {}
+                    karma.touch()
+                    return self.reply(200, {"ok": True, **result})
+            except (Problem, sarvam.SarvamError) as error:
+                return self.reply(400, {"error": str(error)})
+            except (KeyError, TypeError, ValueError):
+                return self.reply(400, {"error": "I couldn't read that request."})
+            return self.refuse(404, "Not found")
+
+        def act(self, do):
+            action = do["action"]
+            if action in ("folders", "key", "phone") and not self.is_local():
+                raise Problem("Do that on your laptop.")
+            if action == "say":
+                karma.hear(str(do["text"]))
+            elif action == "folders":
+                karma.set_folders(list(do["paths"]))
+            elif action == "begin":
+                karma.begin()
+            elif action == "toggle_folder":
+                karma.toggle_folder(do["path"])
+            elif action == "key":
+                save_key(str(do["key"]))
+            elif action == "pause":
+                karma.state["paused"] = not karma.state["paused"]
+            elif action == "confirm":
+                karma.confirm(do["message"], str(do["name"]), [str(c) for c in do["checks"]], str(do["target"]))
+            elif action == "drop":
+                karma.drop(do["message"])
+            elif action == "edit":
+                karma.edit_checks(do["task"], list(do["checks"]))
+            elif action == "flip":
+                karma.flip(do["task"], do["check"])
+            elif action == "answer":
+                karma.answer(do["message"], bool(do["yes"]))
+            elif action == "delete":
+                karma.delete(do["task"])
+            elif action == "restore":
+                karma.restore()
+            elif action == "draft":
+                karma.in_background(karma.draft, do["task"], do["check"])
+            elif action == "apply":
+                karma.apply(do["suggestion"], str(do["text"]))
+            elif action == "told":
+                karma.told(do["suggestion"])
+            elif action == "undo":
+                karma.undo(do["suggestion"])
+            else:
+                raise Problem("I don't know how to do that.")
+
+    server = ThreadingHTTPServer((host, port), Handler)
+    server.daemon_threads = True
+    return server
+
+
+def save_key(key):
+    key = key.strip()
+    if not 8 <= len(key) <= 200 or any(c.isspace() for c in key):
+        raise Problem("That doesn't look like a Sarvam API key.")
+    path = store.home() / ".env"
+    path.touch(mode=0o600)
+    os.chmod(path, 0o600)
+    path.write_text(f"SARVAM_API_KEY={key}\n")
+    os.environ["SARVAM_API_KEY"] = key

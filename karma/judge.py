@@ -1,0 +1,69 @@
+"""Ask Sarvam Prism whether a change proves that a task's checks are met."""
+
+import difflib
+import re
+
+from . import sarvam
+
+MODEL = "sarvam-prism"
+
+TICK_AT = 0.90  # at or above: Karma ticks the check by itself
+ASK_AT = 0.50  # from here up to TICK_AT: Karma asks the user
+
+SECRETS = [
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
+    re.compile(r"\b(?:sk|hf|ghp|gho|github_pat|xox[bap])[-_][A-Za-z0-9_\-]{12,}"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"(?i)(?:api[_-]?key|secret|token|passw(?:or)?d)[\"']?\s*[:=]\s*\S+"),
+]
+
+
+def redact(text):
+    for pattern in SECRETS:
+        text = pattern.sub("[REDACTED]", text)
+    return text
+
+
+def make_diff(before, after, name="file"):
+    # Redact before diffing: a multi-line key split by diff markers is harder to spot.
+    lines = difflib.unified_diff(
+        redact(before).splitlines(), redact(after).splitlines(), name, name, lineterm="", n=3
+    )
+    return "\n".join(lines)
+
+
+def build_request(task, diff, checks):
+    questions = {
+        f"check_{i}": {
+            "type": "noul",
+            "instructions": f"Does the change fully satisfy this check: {check}",
+            "criteria": {
+                "true": "Lines added or edited in the diff are direct evidence that the check is met",
+                "false": "The diff is unrelated, only partly done, cosmetic, a placeholder, or a stated intention",
+            },
+        }
+        for i, check in enumerate(checks)
+    }
+    state = {"task": redact(task), "diff": redact(diff)}
+    return {"model": MODEL, "state": state, "questions": questions}
+
+
+def action_for(probability):
+    if probability >= TICK_AT:
+        return "tick"
+    return "ask" if probability >= ASK_AT else "watch"
+
+
+def judge(task, diff, checks, send=None):
+    """Return one {check, probability, action} per check, in order."""
+    if not checks:
+        return []
+    if not diff.strip():
+        return [{"check": c, "probability": 0.0, "action": "watch"} for c in checks]
+    send = send or sarvam.decide
+    answers = send(build_request(task, diff, checks))["answers"]
+    results = []
+    for i, check in enumerate(checks):
+        probability = answers[f"check_{i}"]["noul"]
+        results.append({"check": check, "probability": probability, "action": action_for(probability)})
+    return results
