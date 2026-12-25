@@ -1,6 +1,7 @@
 """Karma's core: add a task, watch the work, judge it, tick it off, suggest what's missing."""
 
 import difflib
+import functools
 import hashlib
 import os
 import re
@@ -10,8 +11,11 @@ import time
 from pathlib import Path
 
 from . import files, judge, sarvam
+from .store import key_of
 
 TICK_EVERY = 1.5  # seconds between looks at the disk
+MAX_LOAD = 0.05  # rest longer when looking is slow, so a big folder or an old computer stays under this share of the time
+MAX_REST = 30.0
 QUIET = 3.0  # judge only after this long without another save
 SUGGEST_AFTER = 20.0  # offer the missing piece after this long a pause
 RETRY_AFTER = 30.0
@@ -92,6 +96,10 @@ def inside(path, folder):
     return path == folder or path.startswith(folder + os.sep)
 
 
+def kind(path):
+    return os.path.splitext(path)[1].lower()
+
+
 def heading_lines(lines):
     """Where the headings are, skipping comments inside code fences."""
     found, fenced = [], False
@@ -141,6 +149,8 @@ class Karma:
         self.trouble = ""
         self.seen = {}  # path -> (mtime, size) at the last look
         self.moved_at = {}  # path -> when it last changed
+        self.full = {}  # folder -> whether it holds more files than Karma follows
+        self.rest = TICK_EVERY
         self.stop = threading.Event()
 
     # ---------- small helpers ----------
@@ -183,7 +193,7 @@ class Karma:
         root = self.root_of(path)
         if not root:
             return os.path.basename(path)
-        return os.path.basename(root) if path == root else os.path.join(os.path.basename(root), os.path.relpath(path, root))
+        return Path(os.path.basename(root), os.path.relpath(path, root)).as_posix()
 
     def in_background(self, work, *args):
         def run():
@@ -209,7 +219,7 @@ class Karma:
             path = os.path.realpath(os.path.expanduser(str(raw)))
             if not os.path.isdir(path):
                 raise Problem("I can't find that folder.")
-            if path in ("/", str(Path.home())) or any(part.startswith(".") for part in Path(path).parts[1:]):
+            if files.off_limits(path):
                 raise Problem("Pick a folder inside your home folder, not a hidden or system one.")
             if path not in clean:
                 clean.append(path)
@@ -288,7 +298,7 @@ class Karma:
         if not plan.get("is_task"):
             self.say('I\'m best with things you need to get done. Tell me one and I\'ll watch for it, or ask "what\'s on my list?"')
             return
-        found = [path for root in self.roots() for path in files.scan(root)]
+        found = [path for root in self.roots() for path in self.walk(root).files]
         options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, found)]
         options.append({"path": "*", "label": "Anywhere I can look"})
         self.say("Here's what I'll look for. I'll tick it myself once I find proof of all of these.", kind="draft",
@@ -371,93 +381,125 @@ class Karma:
 
     # ---------- watching ----------
 
-    def scope(self, task):
-        """Files this task may be judged on right now: path -> (mtime, size)."""
+    def walk(self, root):
+        """Everything Karma may look at in one picked folder. Says so, once, when that isn't all of it."""
+        seen = files.walk(root)
+        with self.lock:
+            self.full[root] = seen.full
+            told = self.state.setdefault("told_full", [])
+            if seen.full and root not in told:
+                told.append(root)
+                self.say(f"{files.nice(root)} holds more than {files.MAX_FILES:,} files, so I can't follow the ones deepest inside it. If you work on those, add their folder too.", kind="places")
+        return seen
+
+    def sight(self, task, walked=None):
+        """What this task may be judged on right now: files as path -> (mtime, size), and git repositories."""
         if task["target"] != "*":
             root = self.root_of(task["target"])
             if not root:
-                return {}
-            folder = os.path.dirname(task["target"])
-            stem = Path(task["target"]).stem
-            near = files.scan(folder)
+                return {}, []
             # The file itself, plus exports of it beside it, such as resume.pdf for resume.md.
-            return {p: v for p, v in near.items() if p == task["target"] or (os.path.dirname(p) == folder and Path(p).stem == stem)}
-        return {p: v for root in self.roots() for p, v in files.scan(root).items()}
-
-    def repos(self, task):
-        paths = self.roots() if task["target"] == "*" else [task["target"]]
-        found = set()
-        for path in paths:
-            root = self.root_of(path)
-            repo = root and files.git_root(path, root)
-            if repo:
-                found.add(repo)
-        return sorted(found)
+            near = files.walk(os.path.dirname(task["target"]), deep=False).files
+            repo = files.git_root(task["target"], root)
+            return {p: v for p, v in near.items() if p == task["target"] or Path(p).stem == Path(task["target"]).stem}, [repo] if repo else []
+        walked = {} if walked is None else walked
+        found, repos = {}, set()
+        for root in self.roots():
+            if root not in walked:
+                walked[root] = self.walk(root)
+            found.update(walked[root].files)
+            repos.update(walked[root].repos)
+        return found, sorted(repos)
 
     def baseline(self, task):
         """Remember how things look now, so only work done from here on counts."""
-        rows = [(p, m, s, files.read_text(p)) for p, (m, s) in self.scope(task).items()]
-        self.store.snapshot(task["id"], rows)
-        task["heads"] = {repo: files.git_head(repo) for repo in self.repos(task)}
-        task["roots"] = self.roots()
+        walked = {}
+        found, repos = self.sight(task, walked)
+        self.store.remember(task["id"], found)
+        task["heads"] = {repo: files.git_head(repo) for repo in repos}
+        task["roots"] = [root for root, seen in walked.items() if not seen.full]  # folders this baseline knows completely
 
     def cover(self, folder):
         """A folder is about to come into view. What's in it already isn't new work, so add it to each baseline."""
-        found = None
-        removed = self.state.get("removed")
+        seen, removed = None, self.state.get("removed")
         for task in self.state["tasks"] + ([removed["task"]] if removed else []):
             roots = task.setdefault("roots", [])
             if task["target"] != "*" or any(inside(folder, root) for root in roots):
                 continue
-            if found is None:
-                found = [(p, m, s, files.read_text(p)) for p, (m, s) in files.scan(folder).items()]
-            self.store.remember(task["id"], [row for row in found if not any(inside(row[0], root) for root in roots)])
-            repo = files.git_root(folder, folder)
-            if repo:
+            seen = seen or self.walk(folder)
+            self.store.remember(task["id"], {p: v for p, v in seen.files.items() if not any(inside(p, root) for root in roots)})
+            for repo in seen.repos:
                 task["heads"].setdefault(repo, files.git_head(repo))
-            roots.append(folder)
+            if not seen.full:
+                roots.append(folder)
 
-    @staticmethod
-    def origin(path, info, text, before, now):
-        """The file a new one was renamed or copied from, if any. Work that was already there isn't new."""
-        same_kind = [p for p in before if Path(p).suffix.lower() == Path(path).suffix.lower()]
-        for old in same_kind:
-            if old not in now and before[old][:2] == info:
-                return old
-        lines = {line.strip() for line in (text or "").splitlines()} - {""}
-        best, best_score = None, (0.5, False)
-        for old in same_kind:
-            had = {line.strip() for line in (before[old][2] or "").splitlines()} - {""}
-            score = (len(had & lines) / len(had) if had else 0, old not in now)
-            if score > best_score:
-                best, best_score = old, score
-        return best
+    def compare(self, task):
+        """The baseline, the files and repositories now, and the files that are gone."""
+        with self.lock:  # so a folder switched on meanwhile is either in both or in neither
+            before, (now, repos) = self.store.baseline(task["id"]), self.sight(task)
+            gone = {path for path in before if path not in now and self.root_of(path) and not os.path.lexists(path)}
+        return before, now, repos, gone
+
+    def origins(self, before, gone):
+        """A function that names the file a new one was renamed or copied from, if any. Work that was already there isn't new."""
+        kept, moved, beside = {}, {}, {}
+        for old, (mtime, size, key) in before.items():
+            if key and (key not in kept or old in gone):
+                kept[key] = old
+            if old in gone:
+                moved[mtime, size, kind(old)] = old
+            beside.setdefault(os.path.dirname(old), []).append(old)
+
+        @functools.cache
+        def lines(old):
+            return {line.strip() for line in self.store.text(before[old][2]).splitlines()} - {""}
+
+        def find(path, info, text):
+            if (*info, kind(path)) in moved:
+                return moved[(*info, kind(path))]
+            if not (text or "").strip():
+                return None
+            if key_of(text) in kept:
+                return kept[key_of(text)]
+            new = {line.strip() for line in text.splitlines()} - {""}
+            best, best_score = None, (0.5, False)
+            for old in [*sorted(gone)[:200], *beside.get(os.path.dirname(path), [])[:200]]:
+                if kind(old) == kind(path) and lines(old):
+                    score = (len(lines(old) & new) / len(lines(old)), old in gone)
+                    if score > best_score:
+                        best, best_score = old, score
+            return best
+
+        return find
 
     def evidence(self, task):
         """Everything that changed since the baseline, as one redacted diff. Also says which file changed how."""
-        with self.lock:  # so a folder switched on meanwhile is either in both or in neither
-            before, now = self.store.snapshots(task["id"]), self.scope(task)
-            gone = {path for path in before if path not in now and self.root_of(path)}
-        parts, changes = [], []
+        before, now, repos, gone = self.compare(task)
+        origin, known = self.origins(before, gone), task.get("roots", self.roots())
+        parts, changes, commits = [], [], []
         for path in sorted(now, key=lambda p: -now[p][0]):
             old = before.get(path)
             if old and (old[0], old[1]) == now[path]:
                 continue
+            if not old and task["target"] == "*" and now[path][0] / 1e9 < task["created"] and not any(inside(path, root) for root in known):
+                continue  # an old file that a full folder had no room for until now
+            if sum(map(len, parts)) > MAX_EVIDENCE:
+                break  # the rest would be cut off anyway
             name, text = self.label(path), files.read_text(path)
-            source = None if old else self.origin(path, now[path], text, before, now)
+            source = None if old else origin(path, now[path], text)
             if source:
                 old = before[source]
                 moved = f"{'Renamed' if source in gone else 'Copied'} from {self.label(source)}"
                 gone.discard(source)
                 parts.append(f"{name}: {moved}")
-                if text is None or text == old[2]:
+                if text is None or key_of(text) == old[2]:
                     changes.append({"path": path, "name": name, "added": [], "binary": text is None, "at": time.time(), "note": moved})
                     continue
             if text is None:
                 parts.append(f"{'Updated' if old else 'New'} file: {name} ({now[path][1]} bytes, not readable as text)")
                 changes.append({"path": path, "name": name, "added": [], "binary": True, "at": now[path][0] / 1e9})
                 continue
-            earlier = (old and old[2]) or ""
+            earlier = self.store.text(old[2]) if old else ""
             if Path(path).suffix.lower() in WRITABLE:  # a line with a gap still to fill proves nothing yet
                 earlier, text = (re.sub(rf"(?m)^.*{UNFILLED.pattern}.*$\n?", "", t) for t in (earlier, text))
             diff = judge.make_diff(earlier, text, name)
@@ -469,12 +511,13 @@ class Karma:
         for path in sorted(gone):
             parts.append(f"Deleted file: {self.label(path)}")
             changes.append({"path": path, "name": self.label(path), "added": [], "binary": False, "at": time.time(), "note": "Deleted"})
-        for repo in self.repos(task):
-            commits = files.commits_since(repo, task["heads"].get(repo, ""))
-            if commits:
-                parts.append(f"Commits in {os.path.basename(repo)}:\n{judge.redact(commits)}")
-                changes.append({"path": repo, "name": "commit " + commits.split()[0], "added": commits.splitlines(), "binary": False, "at": time.time()})
-        return "\n\n".join(parts)[:MAX_EVIDENCE], changes
+        for repo in repos:
+            head = task["heads"].get(repo, "")
+            made = files.git_head(repo) != head and files.commits_since(repo, head, task["created"])
+            if made:
+                commits.append(judge.show_commits(os.path.basename(repo), made))
+                changes.append({"path": repo, "name": "commit " + made.split()[0], "added": made.splitlines(), "binary": False, "at": time.time()})
+        return "\n\n".join(commits + parts)[:MAX_EVIDENCE], changes  # commits first: they're short, and long diffs get cut
 
     @staticmethod
     def proof(check, changes):
@@ -501,12 +544,17 @@ class Karma:
             if not self.state["started"] or self.state["paused"] or not self.roots():
                 return
             tasks = [t for t in self.state["tasks"] if not all(c["met"] for c in t["checks"])]
+        walked, marks, cost = {}, {}, 0.0
         for task in tasks:
             if self.stop.is_set():
                 return
-            now = self.scope(task)
-            heads = tuple(files.git_head(r) for r in self.repos(task))
-            mark = hashlib.sha256(repr((sorted(now.items()), heads)).encode()).hexdigest()
+            began = time.monotonic()
+            if task["target"] not in marks:  # tasks that look in the same place share one look
+                now, repos = self.sight(task, walked)
+                marks[task["target"]] = hashlib.sha256(repr((sorted(now.items()), [files.git_head(r) for r in repos])).encode()).hexdigest()
+            mark = marks[task["target"]]
+            cost += time.monotonic() - began
+            self.rest = min(MAX_REST, max(TICK_EVERY, cost / MAX_LOAD))
             before = self.seen.get(task["id"])
             if before != mark:
                 self.seen[task["id"]] = mark
@@ -589,9 +637,9 @@ class Karma:
         if not path:
             raise Problem("I can only write in text files such as .md, .txt or .tex, and this task doesn't have one yet.")
         body, name = files.read_text(path) or "", os.path.basename(path)
-        before, now = self.store.snapshots(task_id), self.scope(task)
-        source = path if path in before else self.origin(path, now.get(path), body, before, now)
-        shown, headings = outline((source and before[source][2]) or "", body)
+        before, now, _, gone = self.compare(task)
+        source = path if path in before else self.origins(before, gone)(path, now.get(path, (0, 0)), body)
+        shown, headings = outline(self.store.text(before[source][2]) if source else "", body)
         ask = (
             f"The person's goal: {judge.redact(task['name'])}\nStill missing: {judge.redact(check['text'])}\n\n"
             f"{name} right now, headings and recent lines only:\n<file>\n{shown}\n</file>\n\nWrite the missing part: {judge.redact(check['text'])}"
@@ -645,6 +693,8 @@ class Karma:
 
     @staticmethod
     def insert(body, heading, text):
+        if "\r\n" in body and body.count("\r\n") == body.count("\n"):  # keep Windows line endings
+            return Karma.insert(body.replace("\r\n", "\n"), heading, text).replace("\n", "\r\n")
         lines = body.split("\n")
         marks = heading_lines(lines)
         close = next((i for i, line in enumerate(lines) if line.strip().startswith("\\end{document}")), len(lines))
@@ -660,16 +710,19 @@ class Karma:
 
     @staticmethod
     def write(path, text):
-        mode = os.stat(path).st_mode & 0o777
-        handle, temp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".karma-")
         try:
-            with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
-                out.write(text)
-            os.chmod(temp, mode)
-            os.replace(temp, path)
-        except BaseException:
-            os.unlink(temp)
-            raise
+            mode = os.stat(path).st_mode & 0o777
+            handle, temp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".karma-")
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
+                    out.write(text)
+                os.chmod(temp, mode)
+                os.replace(temp, path)
+            except BaseException:
+                os.unlink(temp)
+                raise
+        except OSError as error:  # read-only, or open in a program that locks it
+            raise Problem(f"I couldn't save {os.path.basename(path)}. If it's open in another program, close it and try again.") from error
 
     def undo(self, sid):
         with self.lock:
@@ -701,7 +754,7 @@ class Karma:
     # ---------- the loop ----------
 
     def run(self):
-        while not self.stop.wait(TICK_EVERY):
+        while not self.stop.wait(self.rest):
             try:
                 self.look()
                 if self.trouble:
@@ -740,7 +793,7 @@ class Karma:
             return {
                 "version": self.version, "key": sarvam.has_key() and not sarvam.rejected, "rejected": sarvam.rejected, "busy": self.busy > 0, "trouble": self.trouble,
                 "started": self.state["started"], "paused": self.state["paused"],
-                "folders": [{**f, "label": f["path"].replace(str(Path.home()), "~", 1)} for f in self.state["folders"]],
+                "folders": [{**f, "label": files.nice(f["path"]), "full": self.full.get(f["path"], False)} for f in self.state["folders"]],
                 "tasks": tasks, "messages": self.state["messages"][-80:],
                 "suggestions": {k: {a: b for a, b in v.items() if a not in hidden} for k, v in self.state["suggestions"].items()},
                 "removed": removed["task"]["name"] if removed else "",

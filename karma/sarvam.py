@@ -22,7 +22,7 @@ def load_env(path):
     file = Path(path)
     if not file.is_file():
         return
-    for line in file.read_text().splitlines():
+    for line in file.read_text(encoding="utf-8-sig").splitlines():
         key, sep, value = line.strip().partition("=")
         value = value.strip().strip("\"'")
         if sep and value and not key.startswith("#"):

@@ -6,14 +6,14 @@ Built for the Sarvam Year-End Hackathon, in the Stop Procrastinating track.
 
 ## Run it
 
-You need Python 3.11 or newer and a [Sarvam API key](https://indus.sarvam.ai/). There is nothing else to install.
+You need Python 3.11 or newer and a [Sarvam API key](https://indus.sarvam.ai/). There is nothing else to install. It's written for Linux, macOS and Windows; on Windows, type `py` instead of `python3`.
 
 ```bash
 git clone https://github.com/adityasasidhar/karma && cd karma
 python3 -m karma
 ```
 
-Karma opens in its own small window, asks for your key and lets you pick folders.
+Karma opens in its own small window, or in your browser if you don't have Chrome, Edge or Brave. It asks for your key and lets you pick folders.
 
 To use it from your phone as well, run `python3 -m karma --phone` and open the link it prints. Both devices must be on the same Wi-Fi, and it should be a network you trust, because that connection isn't encrypted. Phone browsers only allow the microphone on encrypted pages, so on the phone you type.
 
@@ -21,7 +21,7 @@ To use it from your phone as well, run `python3 -m karma --phone` and open the l
 
 1. **You add a task.** Sarvam 105B turns it into a few checks, such as "Shows the new job title". You can correct them.
 2. **Karma remembers how your files look now,** so only later work counts.
-3. **You work.** A few seconds after you stop saving, Karma collects what changed, including new git commits.
+3. **You work.** A few seconds after you stop saving, Karma collects what changed, including new commits in any git repository inside those folders.
 4. **Prism judges each check** and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching.
 5. **Something missing?** Sarvam 105B drafts it, leaving gaps like [YOUR DATES] for facts it doesn't have. Nothing is written to your file until you tap Add, and Undo puts it back. Karma won't count a line until its gaps are filled.
 
@@ -54,6 +54,8 @@ The second one is the important one. It checks that typo fixes, placeholders, pl
 
 ## Limits
 
+- Karma follows up to 20,000 files in each folder you pick, starting from the top, and tells you when there are more. On a big folder or a slow computer it looks less often, to stay light.
+- If you pull other people's new commits, Karma can't tell their work from yours.
 - Karma reads text files and git commits. For other files, such as PDFs, it only sees that they changed.
 - It can write in `.md`, `.txt`, `.tex` and `.rst` files.
 - It sees local commits, not pull requests or test results on GitHub.

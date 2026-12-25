@@ -3,12 +3,14 @@
 import fnmatch
 import os
 import re
+import stat
 import subprocess
+from collections import deque, namedtuple
 from pathlib import Path
 
 SKIP_DIRS = {"node_modules", "__pycache__", "venv", "env", "dist", "build", "target", "site-packages", "vendor"}
 SECRET_NAMES = ["*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "*token*", "*secret*", "*credential*", "*password*", "*.kdbx"]
-MAX_FILES = 3000
+MAX_FILES = 20_000  # followed in one picked folder; past this the deepest are left out, and the user is told
 MAX_BYTES = 200_000
 
 STOP_WORDS = set(
@@ -17,32 +19,88 @@ STOP_WORDS = set(
 )
 
 
+SECRET = re.compile("|".join(fnmatch.translate(pattern) for pattern in SECRET_NAMES))
+JUNCTION = 0xA0000003  # the Windows link that isn't reported as a symlink
+
+Walk = namedtuple("Walk", "files repos full")
+
+
 def is_secret(name):
-    low = name.lower()
-    return any(fnmatch.fnmatch(low, pattern) for pattern in SECRET_NAMES)
+    return bool(SECRET.match(name.lower()))
 
 
-def scan(root):
-    """Map every visible file under root to (mtime, size). Links, hidden files and secrets are skipped."""
-    found, stack = {}, [str(root)]
-    while stack and len(found) < MAX_FILES:
+def is_marked(info):
+    """Hidden by a flag instead of a leading dot, as Windows does with AppData and macOS with Library. Also Windows junctions."""
+    return bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_HIDDEN
+        or getattr(info, "st_flags", 0) & stat.UF_HIDDEN
+        or getattr(info, "st_reparse_tag", 0) == JUNCTION
+    )
+
+
+def home():
+    return Path.home().resolve()  # some systems keep the home folder behind a link
+
+
+def nice(path):
+    """A path as people read it: ~/notes/plan.md, with forward slashes on every system."""
+    path = Path(path)
+    return ("~/" + path.relative_to(home()).as_posix()).removesuffix("/.") if path.is_relative_to(home()) else path.as_posix()
+
+
+def off_limits(path):
+    """Whole disks, the home folder and what holds it, and anything hidden can't be picked."""
+    path, base = Path(path), home()
+    if path == base or path in base.parents or path == path.parent:
+        return True
+    mine = path.is_relative_to(base)
+    if any(part.startswith(".") for part in (path.relative_to(base) if mine else path).parts):
+        return True
+    # Outside home the flag means little: macOS sets it on /Volumes, where external drives are.
+    return mine and any(is_marked(os.stat(p)) for p in (path, *path.parents) if p != base and p.is_relative_to(base))
+
+
+def visible(folder):
+    """What's in one folder, in name order, as (entry, info). Links and hidden items are left out, except .git."""
+    try:
+        with os.scandir(folder) as entries:
+            entries = sorted(entries, key=lambda e: e.name)
+    except OSError:
+        return
+    for entry in entries:
         try:
-            entries = list(os.scandir(stack.pop()))
+            if entry.is_symlink() or (entry.name.startswith(".") and entry.name != ".git"):
+                continue
+            info = entry.stat(follow_symlinks=False)
         except OSError:
             continue
-        for entry in entries:
-            if entry.name.startswith(".") or entry.is_symlink():
-                continue
-            try:
-                if entry.is_dir():
-                    if entry.name not in SKIP_DIRS:
-                        stack.append(entry.path)
-                elif entry.is_file() and not is_secret(entry.name) and len(found) < MAX_FILES:
-                    info = entry.stat()
-                    found[entry.path] = (info.st_mtime_ns, info.st_size)
-            except OSError:
-                continue
-    return found
+        if entry.name == ".git" or not is_marked(info):
+            yield entry, info
+
+
+def subfolders(folder):
+    return [e for e, info in visible(folder) if stat.S_ISDIR(info.st_mode) and e.name != ".git" and e.name not in SKIP_DIRS]
+
+
+def walk(root, deep=True):
+    """Every visible file under root as path -> (mtime, size), and every git repository.
+
+    Goes level by level in name order, so the result is the same on any disk and a limit only ever costs the deepest files.
+    """
+    found, repos, queue = {}, [], deque([str(root)])
+    while queue:
+        folder = queue.popleft()
+        for entry, info in visible(folder):
+            if entry.name == ".git":
+                repos.append(folder)
+            elif stat.S_ISDIR(info.st_mode):
+                if deep and entry.name not in SKIP_DIRS:
+                    queue.append(entry.path)
+            elif stat.S_ISREG(info.st_mode) and not is_secret(entry.name):
+                if len(found) >= MAX_FILES:
+                    return Walk(found, repos, True)
+                found[entry.path] = (info.st_mtime_ns, info.st_size)
+    return Walk(found, repos, False)
 
 
 def read_text(path):
@@ -50,10 +108,12 @@ def read_text(path):
     try:
         if os.path.getsize(path) > MAX_BYTES:
             return None
-        data = Path(path).read_bytes()
+        with open(path, "rb") as file:
+            data = file.read(4096)
+            if b"\0" in data:
+                return None
+            data += file.read()
     except OSError:
-        return None
-    if b"\0" in data[:4096]:
         return None
     try:
         return data.decode("utf-8")
@@ -91,18 +151,41 @@ def git_root(path, within):
 def _git(root, *args):
     try:
         done = subprocess.run(
-            ["git", "-c", "core.fsmonitor=false", "-C", root, *args], capture_output=True, text=True, timeout=10
+            # These two settings can start other programs, and a repository someone else made could set them.
+            ["git", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-C", root, *args],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=10,
         )
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
+def _git_records(root):
+    """Marks that move whenever a repository gets a commit or changes branch. Reading them is far cheaper than running git."""
+    folder = Path(root, ".git")
+    if folder.is_file():  # worktrees and submodules keep their records elsewhere
+        folder = Path(root, (read_text(folder) or "").removeprefix("gitdir:").strip())
+    marks = []
+    for name in ("HEAD", "logs/HEAD", "index", "COMMIT_EDITMSG", "packed-refs", "reftable/tables.list"):
+        try:
+            info = os.stat(folder / name)
+            marks.append((info.st_mtime_ns, info.st_size))
+        except OSError:
+            marks.append(None)
+    return marks
+
+
+_heads = {}  # repository -> (its records, the commit it was on)
+
+
 def git_head(root):
-    return _git(root, "rev-parse", "HEAD")
+    """The commit a repository is on. Git is only run again after the repository's records have moved."""
+    marks = _git_records(root)
+    if root not in _heads or _heads[root][0] != marks:
+        _heads[root] = (marks, _git(root, "rev-parse", "HEAD"))
+    return _heads[root][1]
 
 
-def commits_since(root, head):
-    if not head:
-        return _git(root, "log", "--format=%h %s", "-n", "20")
-    return _git(root, "log", "--format=%h %s", "-n", "20", f"{head}..HEAD")
+def commits_since(root, head, when):
+    """Commits made after `when` that weren't there at `head`. Old ones that arrive with a clone or a branch don't count."""
+    return _git(root, "log", "--format=%h %s", "-n", "20", f"--max-age={int(when)}", *([f"{head}..HEAD"] if head else []))

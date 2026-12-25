@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from evals.cases import CASES
+from evals.cases import CASES, COMMITS
 from karma import judge, sarvam, store
 
 
@@ -16,8 +16,11 @@ def main():
     asked = {True: 0, False: 0}
     total = {True: 0, False: 0}
     print(f"{'case':36}{'should':10}{'prism':>7}  karma")
-    for name, task, check, before, after, real in CASES:
-        result = judge.judge(task, judge.make_diff(before, after, "file"), [check])[0]
+    cases = [(name, task, check, judge.make_diff(before, after, "file"), real) for name, task, check, before, after, real in CASES]
+    for name, task, check, commit, before, after, real in COMMITS:
+        cases.append((name, task, check, f"{judge.show_commits('site', commit)}\n\n{judge.make_diff(before, after, 'site/login.py')}", real))
+    for name, task, check, evidence, real in cases:
+        result = judge.judge(task, evidence, [check])[0]
         action = result["action"]
         total[real] += 1
         ticked[real] += action == "tick"

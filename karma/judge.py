@@ -32,6 +32,11 @@ def make_diff(before, after, name="file"):
     return "\n".join(lines)
 
 
+def show_commits(repo, commits):
+    # As added lines, because those are what Prism is told to take as evidence.
+    return f"New commits in {repo}:\n" + "\n".join("+" + line for line in redact(commits).splitlines())
+
+
 def build_request(task, diff, checks):
     questions = {
         f"check_{i}": {

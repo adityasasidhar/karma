@@ -128,19 +128,13 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
             return self.reply(200, file.read_bytes(), TYPES[file.suffix])
 
         def folders(self, path):
-            home = Path.home().resolve()
+            home = files.home()
             here = Path(path).expanduser().resolve() if path else home
             if here != home and home not in here.parents:
                 here = home
-            inside = []
-            try:
-                for entry in sorted(os.scandir(here), key=lambda e: e.name.lower()):
-                    if entry.is_dir(follow_symlinks=False) and not entry.name.startswith(".") and entry.name not in files.SKIP_DIRS:
-                        inside.append({"name": entry.name, "path": entry.path})
-            except OSError:
-                pass
+            inside = [{"name": e.name, "path": e.path} for e in sorted(files.subfolders(here), key=lambda e: e.name.lower())]
             up = "" if here == home else str(here.parent)
-            return self.reply(200, {"path": str(here), "label": str(here).replace(str(home), "~", 1), "up": up, "home": here == home, "folders": inside[:200]})
+            return self.reply(200, {"path": str(here), "label": files.nice(here), "up": up, "home": here == home, "folders": inside[:200]})
 
         def do_POST(self):
             origin = self.headers.get("Origin")

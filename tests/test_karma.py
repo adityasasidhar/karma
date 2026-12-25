@@ -1,13 +1,19 @@
 import http.client
 import json
 import os
+import shutil
+import sqlite3
+import stat
 import subprocess
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
+from karma import __main__ as main
 from karma import engine, files, judge, sarvam, server, store
 from tests import fake_sarvam
 
@@ -23,7 +29,10 @@ class Base(unittest.TestCase):
         self.work.mkdir()
         self.resume = self.work / "resume.md"
         self.resume.write_text(RESUME)
-        os.environ.update(KARMA_HOME=str(root / "data"), SARVAM_API_KEY="test-key-123")
+        # A home of their own, so tests behave the same whoever runs them and wherever temporary files live.
+        settings = mock.patch.dict(os.environ, HOME=str(root), USERPROFILE=str(root), KARMA_HOME=str(root / "data"), SARVAM_API_KEY="test-key-123")
+        settings.start()
+        self.addCleanup(settings.stop)
         self.fake, sarvam.BASE = fake_sarvam.start()
         self.addCleanup(self.fake.server_close)
         self.addCleanup(self.fake.shutdown)
@@ -86,6 +95,13 @@ class Flow(Base):
         self.karma.undo(message["suggestion"])
         self.assertEqual(self.resume.read_text(), before)
         self.assertFalse(task["checks"][1]["met"])
+
+    def test_a_file_that_cannot_be_saved_says_so(self):
+        task = self.add()
+        self.karma.draft(task["id"], task["checks"][1]["id"])
+        with mock.patch.object(engine.os, "replace", side_effect=PermissionError), self.assertRaisesRegex(engine.Problem, "couldn't save resume.md"):
+            self.karma.apply(self.karma.state["messages"][-1]["suggestion"], "- Maintainer, Docling")
+        self.assertEqual([p.name for p in self.work.iterdir()], ["resume.md"])
 
     def test_undo_leaves_later_edits_alone(self):
         self.add()
@@ -222,9 +238,12 @@ class NotNewWork(Base):
                 (other / "new.md").unlink()
 
     def test_work_waiting_in_a_folder_survives_adding_its_parent(self):
+        inner = self.work / "inner"
+        inner.mkdir()
+        self.karma.set_folders([str(inner)])
         task = self.anywhere()
-        self.resume.write_text(self.DONE)
-        self.karma.set_folders([str(self.work), str(self.work.parent)])
+        (inner / "new.md").write_text(self.DONE)
+        self.karma.set_folders([str(inner), str(self.work)])
         self.settle()
         self.assertTrue(task["checks"][0]["met"])
 
@@ -259,6 +278,196 @@ class NotNewWork(Base):
         self.assertFalse(task["checks"][0]["met"])
         self.edit("[YOUR DATES]", "2026")
         self.assertTrue(task["checks"][0]["met"])
+
+
+class Repositories(Base):
+    def git(self, folder, *args, when=None):
+        dates = {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when} if when else {}
+        subprocess.run(["git", "-C", str(folder), "-c", "user.name=a", "-c", "user.email=a@b.c", *args], check=True, capture_output=True, env={**os.environ, **dates})
+
+    def repo(self, folder, **when):
+        folder.mkdir(parents=True)
+        self.git(folder, "init", "-b", "main")
+        self.git(folder, "commit", "--allow-empty", "-m", "Start", **when)
+        return folder
+
+    def login(self):
+        task = self.add(["Login is committed"], target="*")
+        self.settle()
+        return task
+
+    def test_commits_count_at_any_depth(self):
+        repos = [self.repo(self.work / path) for path in ("app", "clients/north/site")]
+        for repo in repos:
+            with self.subTest(repo.name):
+                task = self.login()
+                self.git(repo, "commit", "--allow-empty", "-m", "Fix login")
+                self.settle()
+                self.assertTrue(task["checks"][0]["met"])
+                self.assertIn("Fix login", task["checks"][0]["proof"])
+
+    def test_commits_in_a_worktree_count(self):
+        main_repo = self.repo(self.work.parent / "outside")
+        self.git(main_repo, "worktree", "add", "-b", "side", str(self.work / "tree"))
+        task = self.login()
+        self.git(self.work / "tree", "commit", "--allow-empty", "-m", "Fix login")
+        self.settle()
+        self.assertTrue(task["checks"][0]["met"])
+
+    def test_old_commits_that_arrive_later_do_not_count(self):
+        past = {"when": "2020-01-01T00:00:00+0000"}
+        upstream = self.repo(self.work.parent / "upstream", **past)
+        self.git(upstream, "commit", "--allow-empty", "-m", "Fix login", **past)
+        app = self.repo(self.work / "app", **past)
+        self.git(app, "switch", "-c", "old-work")
+        self.git(app, "commit", "--allow-empty", "-m", "Fix login", **past)
+        self.git(app, "switch", "main")
+        task = self.login()
+        self.git(self.work, "clone", str(upstream), "cloned")
+        self.git(app, "switch", "old-work")
+        self.settle()
+        self.assertFalse(task["checks"][0]["met"])
+        self.git(self.work / "cloned", "commit", "--allow-empty", "-m", "Fix login")
+        self.settle()
+        self.assertTrue(task["checks"][0]["met"])
+
+    def test_git_only_runs_when_something_moved(self):
+        app = self.repo(self.work / "app")
+        self.login()
+        with mock.patch.object(files, "_git", wraps=files._git) as git:
+            self.settle()
+            self.assertEqual(git.call_count, 0)
+            self.git(app, "commit", "--allow-empty", "-m", "Other")
+            self.karma.look()
+            self.assertEqual(git.call_count, 1)
+
+    def test_works_without_git(self):
+        self.repo(self.work / "app")
+        with mock.patch.object(files.subprocess, "run", side_effect=FileNotFoundError):
+            files._heads.clear()
+            task = self.add(["Shows the Acme role"], target="*")
+            self.settle()
+            self.edit("Intern, Beta", "Engineer, Acme")
+        self.assertTrue(task["checks"][0]["met"])
+
+
+class BigFolders(Base):
+    DONE = "# Asha\n\n## Experience\nEngineer, Acme\n"
+
+    def setUp(self):
+        super().setUp()
+        limit = mock.patch.object(files, "MAX_FILES", 4)
+        limit.start()
+        self.addCleanup(limit.stop)
+        self.deep = self.work / "a" / "b"
+        self.deep.mkdir(parents=True)
+        for name in ("1.txt", "2.txt", "3.txt"):
+            (self.work / "a" / name).write_text(name)
+        (self.deep / "old.md").write_text(self.DONE)
+        os.utime(self.deep / "old.md", (1e9, 1e9))
+
+    def test_the_nearest_files_are_followed_and_the_user_is_told_once(self):
+        seen = files.walk(self.work)
+        self.assertTrue(seen.full)
+        self.assertEqual([Path(p).name for p in seen.files], ["resume.md", "1.txt", "2.txt", "3.txt"])
+        self.add(["Shows the Acme role"], target="*")
+        self.settle()
+        told = [m["text"] for m in self.karma.state["messages"] if "more than 4 files" in m["text"]]
+        self.assertEqual(len(told), 1)
+        self.assertIn("~/work holds", told[0])
+        self.assertTrue(self.karma.view()["folders"][0]["full"])
+
+    def test_old_files_that_come_into_view_are_not_new_work(self):
+        for how in ("room is made", "deeper folder added"):
+            with self.subTest(how):
+                task = self.add(["Shows the Acme role"], target="*")
+                self.settle()
+                if how == "room is made":
+                    (self.work / "a" / "1.txt").unlink()
+                else:
+                    (self.work / "a" / "1.txt").write_text("back")
+                    self.karma.set_folders([str(self.work), str(self.deep)])
+                self.settle()
+                self.assertFalse(task["checks"][0]["met"])
+        (self.deep / "new.md").write_text("Senior role, Acme\n")
+        self.settle()
+        self.assertTrue(task["checks"][0]["met"])
+
+    def test_a_slow_disk_is_looked_at_less_often(self):
+        self.add(["Shows the Acme role"], target="*")
+        self.karma.look()
+        self.assertEqual(self.karma.rest, engine.TICK_EVERY)
+        slow = files.walk
+        with mock.patch.object(files, "walk", side_effect=lambda *a, **k: (time.sleep(0.2), slow(*a, **k))[1]):
+            self.karma.look()
+        self.assertGreater(self.karma.rest, 0.2 / engine.MAX_LOAD * 0.99)
+        self.assertLessEqual(self.karma.rest, engine.MAX_REST)
+
+
+class Memory(Base):
+    def test_a_text_is_kept_once_and_dropped_with_its_last_task(self):
+        def count():
+            return self.karma.store.db.execute("select count(*) from texts").fetchone()[0]
+
+        first, second = self.add(target="*"), self.add(target="*")
+        self.assertEqual(count(), 1)
+        with mock.patch.object(files, "read_text", side_effect=AssertionError("read again")):
+            self.add(target="*")
+        for task in (first, second, self.karma.state["tasks"][-1]):
+            self.assertEqual(count(), 1)
+            self.karma.store.forget(task["id"])
+        self.assertEqual(count(), 0)
+
+    def test_tasks_from_the_first_version_carry_on(self):
+        folder = self.work.parent / "older"
+        folder.mkdir()
+        info = os.stat(self.resume)
+        task = {"id": "7", "name": "Update my resume", "target": str(self.resume), "created": time.time(), "judged": "", "heads": {}, "changed_at": 0,
+                "checks": [{"id": "8", "text": "Shows the Acme role", "met": False, "proof": "", "by": ""}]}
+        state = {**store.EMPTY, "folders": [{"path": str(self.work), "on": True}], "started": True, "tasks": [task], "next": 9}
+        db = sqlite3.connect(folder / "karma.db")
+        db.execute("create table state (id integer primary key, body text)")
+        db.execute("create table snapshots (task text, path text, mtime integer, size integer, body text, primary key (task, path))")
+        db.execute("insert into state values (1, ?)", (json.dumps(state),))
+        db.execute("insert into snapshots values ('7', ?, ?, ?, ?)", (str(self.resume), info.st_mtime_ns, info.st_size, RESUME))
+        db.commit()
+        db.close()
+        self.karma = engine.Karma(store.Store(folder))
+        self.addCleanup(self.karma.store.db.close)
+        self.settle()
+        self.assertFalse(self.karma.task("7")["checks"][0]["met"])
+        self.edit("Intern, Beta", "Intern, Beta\nEngineer, Acme")
+        self.assertIn("1 new line in work/resume.md", self.karma.task("7")["checks"][0]["proof"])
+
+
+class AnySystem(unittest.TestCase):
+    def test_a_browser_is_found_where_each_system_keeps_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for system, place in {"macos": "Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "windows": "Google/Chrome/Application/chrome.exe"}.items():
+                browser = Path(temp, system, place)
+                browser.parent.mkdir(parents=True)
+                browser.touch()
+                there = str(Path(temp, system))
+                with self.subTest(system), mock.patch.object(shutil, "which", return_value=None), \
+                        mock.patch.dict(os.environ, {"HOME": there, "USERPROFILE": there, "LOCALAPPDATA": there}):
+                    self.assertIn(str(browser), main.app_browsers())
+
+    def test_no_such_browser_or_a_broken_one_falls_back_to_the_default(self):
+        for found, start in (([], None), (["broken"], OSError)):
+            with mock.patch.object(main, "app_browsers", return_value=found), mock.patch.object(main.subprocess, "Popen", side_effect=start), \
+                    mock.patch.object(main.webbrowser, "open") as default:
+                main.open_window("http://localhost:1/")
+                default.assert_called_once()
+
+    def test_windows_line_endings_are_kept(self):
+        self.assertEqual(engine.Karma.insert("# A\r\none\r\n\r\n# B\r\n", "# A", "new"), "# A\r\none\r\nnew\r\n\r\n# B\r\n")
+
+    def test_a_key_file_saved_by_notepad_is_read(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(os.environ):
+            os.environ.pop("SARVAM_API_KEY", None)
+            Path(temp, ".env").write_bytes(b"\xef\xbb\xbfSARVAM_API_KEY=abc\r\n")
+            sarvam.load_env(Path(temp, ".env"))
+            self.assertEqual(os.environ["SARVAM_API_KEY"], "abc")
 
 
 class Drafts(Base):
@@ -296,7 +505,7 @@ class Privacy(Base):
     def test_secrets_are_skipped_and_redacted(self):
         for name in (".env", "aws.key", "hf_token.txt", "my-passwords.md"):
             (self.work / name).write_text("SECRETVALUE")
-        self.assertEqual([Path(p).name for p in files.scan(self.work)], ["resume.md"])
+        self.assertEqual([Path(p).name for p in files.walk(self.work).files], ["resume.md"])
         self.add()
         self.settle()
         self.edit("Intern, Beta", "Engineer, Acme\npassword: hunter2\nhf_abcdefghijklmnopqrst")
@@ -309,7 +518,7 @@ class Privacy(Base):
         outside = Path(self.temp.name) / "outside.md"
         outside.write_text("private")
         (self.work / "link.md").symlink_to(outside)
-        self.assertNotIn(str(self.work / "link.md"), files.scan(self.work))
+        self.assertNotIn(str(self.work / "link.md"), files.walk(self.work).files)
 
     def test_only_changes_are_sent_not_the_whole_file(self):
         filler = "\n".join(f"line {i}" for i in range(200))
@@ -326,9 +535,34 @@ class Privacy(Base):
         self.assertEqual(len(fake_sarvam.Fake.seen), len(self.karma.store.sent()))
 
     def test_home_and_hidden_folders_are_refused(self):
-        for path in (str(Path.home()), "/", str(Path.home() / ".ssh")):
-            with self.assertRaises(engine.Problem):
-                self.karma.set_folders([path])
+        (Path.home() / ".ssh" / "deep").mkdir(parents=True)
+        for path in (Path.home(), Path.home().parent, Path(Path.home().anchor), Path.home() / ".ssh", Path.home() / ".ssh" / "deep"):
+            with self.subTest(path), self.assertRaisesRegex(engine.Problem, "inside your home"):
+                self.karma.set_folders([str(path)])
+
+    def test_a_home_behind_a_link_is_still_home(self):
+        link = self.work.parent / "elsewhere"
+        link.symlink_to(self.work, target_is_directory=True)
+        with mock.patch.dict(os.environ, HOME=str(link), USERPROFILE=str(link)):
+            self.assertTrue(files.off_limits(str(self.work)))
+            self.assertEqual(files.nice(self.resume), "~/resume.md")
+
+    def test_items_hidden_by_a_flag_are_skipped(self):
+        for name, info in {
+            "windows": SimpleNamespace(st_file_attributes=stat.FILE_ATTRIBUTE_HIDDEN),
+            "macos": SimpleNamespace(st_flags=stat.UF_HIDDEN),
+            "junction": SimpleNamespace(st_file_attributes=0, st_reparse_tag=files.JUNCTION),
+        }.items():
+            with self.subTest(name):
+                self.assertTrue(files.is_marked(info))
+        self.assertFalse(files.is_marked(os.stat(self.resume)))
+        app_data = self.work / "AppData"
+        app_data.mkdir()
+        (app_data / "private.md").write_text("x")
+        inode = os.stat(app_data).st_ino
+        with mock.patch.object(files, "is_marked", lambda info: stat.S_ISDIR(info.st_mode) and info.st_ino in (inode, 0)):
+            self.assertEqual(list(files.walk(self.work).files), [str(self.resume)])
+            self.assertEqual(files.subfolders(self.work), [])
 
 
 class Doors(Base):

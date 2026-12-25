@@ -197,7 +197,7 @@ function sentCard() {
 function placesCard(m) {
   if (ui.adding === m.id) return folderCard(false);
   return h("div", { class: "card pad" }, S.folders.map((f) =>
-    h("label", { class: "pick line" }, h("span", {}, f.label), h("input", { type: "checkbox", checked: f.on, onchange: () => act("toggle_folder", { path: f.path }) }))),
+    h("label", { class: "pick line" }, h("span", {}, f.label, f.full && h("span", { class: "mut" }, " Too many files to follow the deepest ones")), h("input", { type: "checkbox", checked: f.on, onchange: () => act("toggle_folder", { path: f.path }) }))),
     S.local && h("div", { class: "row" }, pill("Add a folder", () => { ui.adding = m.id; ui.picked = ui.browse = null; render(); })));
 }
 

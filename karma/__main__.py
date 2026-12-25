@@ -1,6 +1,7 @@
 """Run Karma: python3 -m karma"""
 
 import argparse
+import os
 import shutil
 import subprocess
 import threading
@@ -12,12 +13,25 @@ from .engine import Karma
 from .server import Access, lan_address, make_server
 
 
+def app_browsers():
+    """Browsers that can give a page its own window, wherever Linux, macOS and Windows keep them."""
+    names = "google-chrome google-chrome-stable chromium chromium-browser microsoft-edge brave-browser chrome msedge".split()
+    places = [shutil.which(name) for name in names]
+    for apps in (Path("/Applications"), Path.home() / "Applications"):
+        places += [apps / f"{app}.app" / "Contents" / "MacOS" / app for app in ("Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser")]
+    for programs in filter(None, map(os.environ.get, ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"))):
+        places += [Path(programs, app) for app in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe", "BraveSoftware/Brave-Browser/Application/brave.exe")]
+    return [str(place) for place in places if place and Path(place).is_file()]
+
+
 def open_window(url):
-    """A small window of its own where Chrome is installed, otherwise the default browser."""
-    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser"):
-        if shutil.which(name):
-            subprocess.Popen([name, f"--app={url}", "--window-size=440,900"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    """A small window of its own where such a browser is installed, otherwise the default browser."""
+    for browser in app_browsers():
+        try:
+            subprocess.Popen([browser, f"--app={url}", "--window-size=440,900"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             return
+        except OSError:
+            continue
     webbrowser.open(url)
 
 
