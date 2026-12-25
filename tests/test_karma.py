@@ -458,7 +458,7 @@ class BigFolders(Base):
         slow = files.walk
         with mock.patch.object(files, "walk", side_effect=lambda *a, **k: (time.sleep(0.2), slow(*a, **k))[1]):
             self.karma.look()
-        self.assertGreater(self.karma.rest, 0.2 / engine.MAX_LOAD * 0.99)
+        self.assertGreater(self.karma.rest, (0.2 - 0.016) / engine.MAX_LOAD * 0.99)  # before Python 3.13, the clock on Windows moves in steps of 16 ms
         self.assertLessEqual(self.karma.rest, engine.MAX_REST)
 
 
