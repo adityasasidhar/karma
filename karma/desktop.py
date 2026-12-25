@@ -25,11 +25,12 @@ except ImportError:  # Windows
 ROOT = Path(__file__).resolve().parent.parent  # python -m karma is run from here, so a cloned copy works too
 WEB = ROOT / "karma" / "web"
 ABOUT = "The to-do list you never have to update"
+QUIETLY = "--app --no-window"  # how it starts at login: at work, but out of the way
 SHORTCUT = """
 $ErrorActionPreference = 'Stop'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KARMA_LINK)
 $link.TargetPath = $env:KARMA_PYTHON
-$link.Arguments = '-m karma --app'
+$link.Arguments = $env:KARMA_ARGS
 $link.WorkingDirectory = $env:KARMA_ROOT
 $link.IconLocation = $env:KARMA_ICON
 $link.Description = $env:KARMA_ABOUT
@@ -46,6 +47,33 @@ def place():
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share", "applications", "karma.desktop")
 
 
+def login_place():
+    """Where this system keeps what starts when the user logs in."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "LaunchAgents" / "app.karma.local.plist"
+    if sys.platform == "win32":
+        return Path(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Karma.lnk")
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config", "autostart", "karma.desktop")
+
+
+def starts_at_login():
+    return login_place().exists()
+
+
+def start_at_login(on):
+    """Start Karma quietly, without its window, whenever the user logs in. Or stop doing that."""
+    there = login_place()
+    if not on:
+        there.unlink(missing_ok=True)
+        return
+    there.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "darwin":
+        with open(there, "wb") as file:
+            plistlib.dump({"Label": "app.karma.local", "ProgramArguments": [sys.executable, "-m", "karma", *QUIETLY.split()], "WorkingDirectory": str(ROOT), "RunAtLoad": True}, file)
+    else:
+        (windows if sys.platform == "win32" else linux)(there, QUIETLY)
+
+
 def install():
     """Add the icon, or bring it up to date. Returns where it is."""
     there = place()
@@ -56,6 +84,7 @@ def install():
 
 def remove():
     """Take the icon away again. Tasks and settings stay. True when there was one."""
+    start_at_login(False)
     there = place()
     found = there.exists()
     if there.is_dir():
@@ -65,7 +94,7 @@ def remove():
     return found
 
 
-def linux(there):
+def linux(there, how="--app"):
     def quoted(word):
         return '"' + re.sub(r'(["`$\\])', r"\\\1", word).replace("%", "%%") + '"'
 
@@ -74,7 +103,7 @@ def linux(there):
 
     there.write_text("\n".join([
         "[Desktop Entry]", "Type=Application", "Name=Karma", f"Comment={ABOUT}",
-        f"Exec={text(quoted(sys.executable))} -m karma --app", f"Path={text(str(ROOT))}", f"Icon={text(str(WEB / 'icon-512.png'))}",
+        f"Exec={text(quoted(sys.executable))} -m karma {how}", f"Path={text(str(ROOT))}", f"Icon={text(str(WEB / 'icon-512.png'))}",
         "Terminal=false", "Categories=Office;ProjectManagement;", "Keywords=todo;tasks;to-do;",
         "StartupWMClass=chrome-localhost__pair-Default",  # what Chrome calls Karma's window, so the dock shows it under this icon
     ]) + "\n", encoding="utf-8")
@@ -94,13 +123,13 @@ def mac(there):
                        "CFBundlePackageType": "APPL", "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0", "LSUIElement": True}, file)
 
 
-def windows(there):
+def windows(there, how="--app"):
     """A Start menu shortcut. The values travel as data, never as part of the script."""
     picture, icon = (WEB / "icon-192.png").read_bytes(), store.home() / "karma.ico"
     icon.parent.mkdir(parents=True, exist_ok=True)
     icon.write_bytes(struct.pack("<3H4B2H2I", 0, 1, 1, 192, 192, 0, 0, 1, 32, len(picture), 22) + picture)
     silent = Path(sys.executable).with_name("pythonw.exe")  # the Python that opens no console
-    given = {"KARMA_LINK": there, "KARMA_PYTHON": silent if silent.exists() else sys.executable, "KARMA_ROOT": ROOT, "KARMA_ICON": icon, "KARMA_ABOUT": ABOUT}
+    given = {"KARMA_LINK": there, "KARMA_PYTHON": silent if silent.exists() else sys.executable, "KARMA_ROOT": ROOT, "KARMA_ICON": icon, "KARMA_ABOUT": ABOUT, "KARMA_ARGS": f"-m karma {how}"}
     done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", SHORTCUT], env={**os.environ, **{k: str(v) for k, v in given.items()}},
                           capture_output=True, encoding="utf-8", errors="replace", timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if done.returncode:

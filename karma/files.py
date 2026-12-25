@@ -5,11 +5,13 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from collections import deque, namedtuple
 from pathlib import Path
 
 SKIP_DIRS = {"node_modules", "__pycache__", "venv", "env", "dist", "build", "target", "site-packages", "vendor"}
 SECRET_NAMES = ["*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "*token*", "*secret*", "*credential*", "*password*", "*.kdbx"]
+DOCUMENTS = {".md", ".markdown", ".txt", ".tex", ".rst", ".pdf", ".doc", ".docx", ".odt", ".rtf", ".ppt", ".pptx", ".odp", ".xls", ".xlsx", ".ods", ".csv", ".png", ".jpg", ".jpeg"}
 MAX_FILES = 20_000  # followed in one picked folder; past this the deepest are left out, and the user is told
 MAX_BYTES = 200_000
 
@@ -121,6 +123,23 @@ def read_text(path):
         return data.decode("utf-8")
     except UnicodeDecodeError:
         return None
+
+
+def opens(path):
+    """Whether a file can be shown in its usual app. Only documents: opening a script could run it."""
+    return Path(path).suffix.lower() in DOCUMENTS and os.path.isfile(path)
+
+
+def show(path):
+    """Open a document the way a double click does. True when the system took it."""
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return False
+    return True
 
 
 def words(text):

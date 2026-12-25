@@ -30,7 +30,8 @@ class Icons(unittest.TestCase):
         places = mock.patch.dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home), APPDATA=str(self.home / "roaming"), KARMA_HOME=str(self.home / "data"))
         places.start()
         self.addCleanup(places.stop)
-        os.environ.pop("XDG_DATA_HOME", None)
+        for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME"):
+            os.environ.pop(name, None)
 
     def stand_in(self):
         """A Python in an awkward place that only writes down how it was called."""
@@ -87,6 +88,35 @@ class Icons(unittest.TestCase):
         self.assertEqual((Path(target).name.lower(), given, Path(folder)), ("pythonw.exe", "-m karma --app", desktop.ROOT))
         self.assertEqual(Path(icon.rsplit(",", 1)[0]).read_bytes()[:4], b"\0\0\1\0")
         self.assertEqual((desktop.remove(), there.exists()), (True, False))
+
+    @unittest.skipIf(os.name == "nt", "that's not how Windows does it")
+    def test_it_can_start_when_the_user_logs_in(self):
+        with self.stand_in(), mock.patch.object(sys, "platform", "linux"):
+            desktop.start_at_login(True)
+            there = self.home / ".config" / "autostart" / "karma.desktop"
+            lines = dict(line.split("=", 1) for line in there.read_text().splitlines()[1:])
+            subprocess.run(["sh", "-c", lines["Exec"].replace("\\\\", "\\").replace("%%", "%")], cwd=lines["Path"], check=True, timeout=10)
+            self.assertEqual(self.seen(), [str(desktop.ROOT), "-m karma --app --no-window"])
+            self.assertTrue(desktop.starts_at_login())
+            desktop.start_at_login(False)
+            desktop.start_at_login(False)  # twice does no harm
+            self.assertFalse(desktop.starts_at_login())
+        with mock.patch.object(sys, "platform", "darwin"):
+            desktop.start_at_login(True)
+            about = plistlib.loads((self.home / "Library/LaunchAgents/app.karma.local.plist").read_bytes())
+            self.assertEqual((about["ProgramArguments"], about["WorkingDirectory"], about["RunAtLoad"]), ([sys.executable, "-m", "karma", "--app", "--no-window"], str(desktop.ROOT), True))
+            desktop.install()
+            desktop.remove()  # without the icon, nothing should start by itself either
+            self.assertFalse(desktop.starts_at_login())
+
+    @unittest.skipUnless(sys.platform == "win32", "needs Windows")
+    def test_it_can_start_when_the_user_logs_in_to_windows(self):
+        desktop.start_at_login(True)
+        read = "$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK); $l.Arguments; $l.WorkingDirectory"
+        done = subprocess.run(["powershell", "-NoProfile", "-Command", read], env={**os.environ, "LINK": str(desktop.login_place())}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stdout.splitlines(), ["-m karma --app --no-window", str(desktop.ROOT)])
+        desktop.start_at_login(False)
+        self.assertFalse(desktop.starts_at_login())
 
     def test_what_a_terminal_would_have_given(self):
         tools = self.home / ".local" / "bin"

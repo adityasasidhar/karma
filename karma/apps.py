@@ -30,6 +30,7 @@ MAX_REPLY = 8_000_000
 MAX_EVENTS = 200  # remembered for each app
 MAX_BACK = 30 * 86400.0  # how far back to look for work that was done while Karma wasn't running
 SLOWEST = 900.0  # an app that can't be reached is tried at least this often
+IDLE = 1800.0  # with no task that needs an app, look only this often, for what's new there
 LOCAL = {"localhost", "127.0.0.1"}
 
 
@@ -112,6 +113,7 @@ class Gmail:
     id, name, every = "gmail", "Gmail", 60.0
     sees = "emails they send"
     says = "I open only your Sent folder. Sarvam gets an email only when a task looks in Gmail, or when the two share a word."
+    back = 3 * 86400.0  # email from before the tasks is kept this long, to spot what the user promised. That happens on this laptop
 
     def __init__(self):
         self.box = None
@@ -417,6 +419,7 @@ class Apps:
             self.keys = {}
         self.locks = {name: threading.Lock() for name in self.all}  # one look at a time
         self.next, self.slow = dict.fromkeys(self.all, 0.0), dict.fromkeys(self.all, 0)
+        self.looked = dict.fromkeys(self.all, -IDLE)
 
     def save_keys(self):
         self.file.touch(mode=0o600)
@@ -467,7 +470,8 @@ class Apps:
                 if not key or not mine or mine["refused"]:
                     return
                 tasks = self.karma.unfinished()
-                since = max(min((t["created"] for t in tasks), default=time.time()), time.time() - MAX_BACK)
+                recent = time.time() - getattr(app, "back", 0.0)
+                since = max(min([t["created"] for t in tasks] + [recent]), time.time() - MAX_BACK)
                 known = {e["id"] for e in mine["events"]}
                 wanted = {c.get("item") for t in tasks for c in t["checks"]}
             before = (mine["trouble"], mine["due"], len(known))
@@ -483,9 +487,10 @@ class Apps:
                 events, due, trouble = [], mine["due"], f"I couldn't read what {app.name} answered."
                 self.slow[name] += 1
             with self.karma.lock:
-                first = min((t["created"] for t in self.karma.unfinished()), default=time.time())
+                first = min([t["created"] for t in self.karma.unfinished()] + [recent])
                 kept = {e["id"]: e for e in mine["events"] + events if e["at"] >= first}
                 mine.update(trouble=trouble, due=due, events=sorted(kept.values(), key=lambda e: e["at"])[-MAX_EVENTS:])
+                self.looked[name] = time.monotonic()
                 self.next[name] = time.monotonic() + min(SLOWEST, app.every * 2 ** self.slow[name])
                 changed = before != (trouble, due, len(mine["events"]))
         if changed:
@@ -506,7 +511,7 @@ class Apps:
             if state["started"] and not state["paused"] and name in self.on() and time.monotonic() >= self.next[name]:
                 with self.karma.lock:
                     needed = any(t["target"] in ("*", f"@{name}") for t in self.karma.unfinished())
-                if needed:
+                if needed or time.monotonic() - self.looked[name] >= IDLE:
                     self.look(name)
 
     def start(self):

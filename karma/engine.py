@@ -10,10 +10,10 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from datetime import date
 from pathlib import Path
 
 from . import apps, files, judge, notify, sarvam
+from .ahead import Ahead, day, deadline, due_label, from_day
 from .store import key_of
 
 TICK_EVERY = 1.5  # seconds between looks at the disk
@@ -24,6 +24,7 @@ SUGGEST_AFTER = 20.0  # offer the missing piece after this long a pause
 SUGGEST_GAP = 3600.0  # leave an unanswered suggestion alone this long before offering another
 RETRY_AFTER = 30.0
 ASK_AGAIN = 3600.0  # after a "Not yet", leave the question alone this long
+LIKELY = 0.75  # from here Karma recommends a yes when it asks
 SURER = 0.1  # and then ask again only if Prism has become this much surer
 MAX_EVIDENCE = 24_000  # characters. Prism refuses anything over 32,768 tokens, and a token can be a single character
 MAX_FROM_APPS = 6_000  # of those, how many what was done in apps may take, so there's always room for the files
@@ -104,7 +105,7 @@ QUESTIONS = {
     "proof": [r"why", r"why (did|do|is|was|are|have|has|didn't|isn't|haven't)\b.*", r"(the |your )?proof", r"how do you know\b.*",
               r"(show|give) me (the |your |some )?proof\b.*", r"(what's|what is|where's|where is) (the |your )?proof\b.*"],
     "list": [rf"(my |the )?{LISTS}", rf"(show|see|open|read)( me)?( my| the)? {LISTS}", rf"what(s|'s| is| are)( on| in)?( my| the) {LISTS}( now| today)?",
-             r"what(s|'s| is| else is)( still)? (left|next|pending)( to do| on my list| for me)?", r"what (do|should) i (have to |need to |still have to )?do( next| now| today)?"],
+             r"what(s|'s| is| else is)( still)? (left|next|pending)( to do| on my list| for me)?", r"what do i (have to |need to |still have to )?do( next| now| today)?"],
     "sent": [r"(my )?privacy", r"what about (my )?privacy", r"(show me )?what (have|did|do|are|can|data have|data did|data do) you\b.*\b(sent|send|sending|see|share|shared|sharing)\b.*",
              r"show me what you('ve| have)? (sent|shared)\b.*"],
     "places": [r"(add|change|pick|choose|edit|manage|show|remove)( me| a| my| the| your| another| more| new| watched)* folders?",
@@ -113,12 +114,23 @@ QUESTIONS = {
              rf"can (you|i) connect( to| with| my)* {APP}", r"(which|what) apps (can|do|are) you\b.*"],
     "due": [r"what(s|'s| is| are)( my)? (due|deadlines?|assignments?)( now| today| tomorrow| soon| next| this week)?", "(show me |any |my |upcoming )*(deadlines|assignments|homework|due dates)( due)?( today| tomorrow| soon| this week)?",
             r"(what|which) (assignments|quizzes|homework|deadlines|issues|reviews)( do i have| are| is)?( due| left| pending| waiting)?( for me)?( now| today| tomorrow| soon| this week)?"],
+    "brief": [HEY + form for form in (
+        r"good (morning|afternoon|evening)( karma)?", r"(brief me|catch me up|fill me in)( please| now)?", r"((give|show) me )?(my |the |a )?((morning|daily) )?brief(ing)?",
+        r"what(s|'s| is) (new|up|happening|important|urgent)( now| today)?", r"what did i miss", r"what needs( me| my attention| my answer)( now| today)?", r"(plan my day|how('s| is| does) my day( look)?)",
+        r"(where|what) (do|should) i (start|begin)( with)?", r"what should i do( first| next| now| today)?")],
+    "log": [r"what (did|have) (you|karma) (been )?(do|done|doing|notice|noticed|tick|ticked|up to)( today| yesterday| this week| so far| lately| recently)?",
+            r"what (did|have) i (do|done|finish|finished|get done|gotten done|got done)( today| yesterday| this week| so far| lately| recently)?", r"(show me )?(my |your |the )?(recent )?activity"],
+    "loose": [r"(show me |are there |do i have )?(any |my |the )?(loose|open) ends( in my (notes|files))?", r"what did (you|karma) (find|come across)( in my (notes|files))?", r"what did i (promise|forget)"],
     "help": [HEY + form for form in (
         r"help( me)?( out)?", r"(can|could) you help( me)?( out)?", r"how (can|do|could) you help( me)?",
         rf"what (else )?(can|do|does|could) {IT} (actually |even )?do( for me| here| exactly)?", rf"(tell|show) me what {IT} (can )?do(es)?",
         r"what can i (do|ask|say|type)( you| to you| here| with (you|karma|this))?", rf"(what|who)('s|'re| is| are) {IT}( for| about| exactly)?",
         rf"how (do|does) {IT} work", rf"how (do|can|should|to)( i)? use {IT}")],
 }
+
+
+BRIEF_AT = re.compile(HEY + r"(?:brief me|(?:give|send) me (?:my|the|a) (?:morning |daily )?brief(?:ing)?|(?:morning |daily )?brief(?:ing)?)(?: every ?(?:day|morning)| daily)? at (\d{1,2})(?:[:.](\d\d))? ?(am|pm)?(?: every ?(?:day|morning)| daily)?")
+NO_BRIEF = re.compile(HEY + r"(?:stop|no more|turn off|don't (?:send|give) me|switch off)(?: the| my| any| a)? ?(?:morning |daily )?brief(?:s|ing|ings)?")
 
 
 class Problem(ValueError):
@@ -149,16 +161,27 @@ def wanted(text, checks):
     return ((checks if COMMIT.search(text) else [c for c in checks if not COMMIT.search(c)]) or checks)[:4]
 
 
+def brief_time(text):
+    """When the user wants their brief, as HH:MM, "" for never, or None when they said something else."""
+    said = re.sub(r"\s+", " ", text.lower().replace("\u2019", "'")).strip(" .!?")
+    if NO_BRIEF.fullmatch(said):
+        return ""
+    found = BRIEF_AT.fullmatch(said)
+    if not found:
+        return None
+    hour, minute, half = int(found[found.re.groups - 2]), int(found[found.re.groups - 1] or 0), found[found.re.groups]
+    hour = hour % 12 + 12 * (half == "pm") if half and 1 <= hour <= 12 else hour
+    return f"{hour:02}:{minute:02}" if hour < 24 and minute < 60 else None
+
+
+def brief_label(at):
+    return clock(time.mktime((2026, 1, 1, int(at[:2]), int(at[3:]), 0, 0, 0, -1)))
+
+
 def app_in(text):
     """The app someone names, if any."""
     said = text.lower().replace(" ", "")
     return next((name for name, forms in {"gmail": ("mail",), "github": ("github",), "moodle": ("moodle",)}.items() if any(f in said for f in forms)), "")
-
-
-def day(at):
-    """A day as people say it."""
-    days = (date.fromtimestamp(at) - date.today()).days
-    return {-1: "yesterday", 0: "today", 1: "tomorrow"}.get(days) or time.strftime("%a ", time.localtime(at)) + time.strftime("%d %b", time.localtime(at)).lstrip("0")
 
 
 def inside(path, folder):
@@ -236,6 +259,8 @@ class Karma:
         self.live = None  # the voice conversation going on, if any
         self.here = threading.local()
         self.apps = apps.Apps(self)
+        self.doing = []  # what Karma is busy with, newest last
+        self.ahead = Ahead(self)
 
     # ---------- small helpers ----------
 
@@ -244,6 +269,25 @@ class Karma:
             self.version += 1
             self.store.save()
             self.changed.notify_all()
+
+    @contextlib.contextmanager
+    def at_work(self, what):
+        """Lets the user see what Karma is doing while it does it."""
+        with self.lock:
+            self.doing.append(what)
+        self.touch()
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.doing.remove(what)
+            self.touch()
+
+    def log(self, kind, text, task=None):
+        """Remember what happened, for the user to look back on."""
+        with self.lock:
+            self.state["log"].append({"at": time.time(), "kind": kind, "text": text, "task": task and task["id"]})
+            del self.state["log"][:-200]
 
     @contextlib.contextmanager
     def aloud(self):
@@ -346,6 +390,7 @@ class Karma:
             first = not self.state["started"]
             self.state["started"] = True
             if first:
+                self.state["briefed"] = time.strftime("%Y-%m-%d")  # the first brief is tomorrow's
                 self.say("Thanks. I send Sarvam your messages and the files that change in those folders. I skip files that look like secrets and blank out any keys I recognise.")
                 self.say('What do you want to get done first? You can also ask me "what can you do?" or "what have you sent?"', kind="examples")
 
@@ -369,13 +414,22 @@ class Karma:
             return
         with self.lock:
             self.note(text)
-            low, asked = text.lower(), question(text)
+            low, asked, brief = text.lower(), question(text), brief_time(text)
             if asked == "help":
                 self.show_help()
             if not self.state["started"]:
                 self.say("Pick where I may look first, then we can start.")
             elif asked == "help":
                 pass  # already answered, since it's worth asking before the start too
+            elif brief is not None:
+                self.set_brief(brief)
+                self.say(f"I'll brief you at {brief_label(brief)} each day." if brief else "No more briefs. You can still ask me what's new.")
+            elif asked == "brief":
+                self.in_background(self.show_brief)
+            elif asked == "log":
+                self.show_log()
+            elif asked == "loose":
+                self.in_background(self.show_loose)
             elif asked == "proof":
                 self.show_proof(low)
             elif asked == "list":
@@ -403,6 +457,34 @@ class Karma:
     def show_sent(self):
         self.say("This is everything I sent to Sarvam. Tap one to read it.", kind="sent")
 
+    def show_brief(self):
+        with self.at_work("Seeing where things stand"):
+            self.ahead.brief(asked=True)
+
+    def show_log(self):
+        if self.state["log"]:
+            self.say("Here's what happened lately.", kind="log")
+        else:
+            self.say("Nothing yet. Give me something to watch for, and you'll see it here.")
+
+    def show_loose(self):
+        with self.at_work("Looking through your notes"):
+            self.ahead.scan()
+        if self.ahead.loose():
+            self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "noticed"]
+            self.say("These are still open in your notes and email. Add the ones you want me to watch.", kind="noticed")
+        else:
+            self.say("I looked through your recent notes and found nothing left open.")
+
+    def set_brief(self, at):
+        """When to brief the user, as HH:MM, or "" for never."""
+        if at and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+            raise Problem("I couldn't read that time.")
+        with self.lock:
+            self.state["brief"] = at
+            if at and at <= time.strftime("%H:%M"):  # that has passed, so it starts tomorrow
+                self.state["briefed"] = time.strftime("%Y-%m-%d")
+
     def show_help(self):
         self.say("Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.", kind="help")
 
@@ -417,7 +499,8 @@ class Karma:
         if not on:
             self.show_places("Connect GitHub or Moodle, and I can show you what's waiting there.")
             return
-        self.apps.look_now()
+        with self.at_work(f"Looking at {listed(on)}"):
+            self.apps.look_now()
         with self.lock:
             troubles = [self.state["apps"][name]["trouble"] for name in self.apps.on() if self.state["apps"][name]["trouble"]]
             self.state["messages"] = [m for m in self.state["messages"] if m.get("kind") != "due"]
@@ -454,7 +537,8 @@ class Karma:
             if any(c.get("item") == item for t in self.state["tasks"] for c in t["checks"]):
                 raise Problem("That one is already on your list.")
             task = self.add_task(due["name"], [{**self.new_check(due["check"]), "item": item}], "@" + due["app"])
-            task["due"] = due["at"]
+            self.set_due(task, due["at"])
+            self.log("watch", task["name"], task)
             self.say(f"I'm watching for it. {self.apps.all[due['app']].name} will tell me when it's done.", kind="task", task=task["id"])
             return task
 
@@ -473,30 +557,46 @@ class Karma:
         best = max(reversed(tasks), key=lambda t: len(wanted & files.words(t["name"])))
         self.say("Here's what I saw. If I got one wrong, tell me and I'll keep looking.", kind="task", task=best["id"], open=True)
 
-    def plan(self, text):
-        """Ask Sarvam 105B what 'done' looks like, then let the user correct it."""
+    def take(self, noticed):
+        """The user wants to do something about a loose end. From here on it's a task like any other."""
+        found = next((n for n in self.ahead.noticed if n["id"] == noticed), None)
+        if not found:
+            raise Problem("That one isn't open any more.")
+        self.plan(found["text"], found)
+
+    def plan(self, text, found=None):
+        """Ask Sarvam 105B what 'done' looks like, then let the user correct it. `found` is the loose end it began as, if any."""
+        with self.at_work("Working out how to tell it's done"):
+            return self.make_plan(text, found)
+
+    def make_plan(self, text, found):
         safe = judge.redact(text)
         self.store.log_sent("Sarvam 105B", "Your message", "To work out what done looks like", safe)
         connected = self.apps.on()
         prompt, schema = checks_request(connected)
         plan = sarvam.write_json(prompt, safe, "plan", schema)
         checks = wanted(text, plan.get("checks", []))
-        if not plan.get("is_task"):
+        if not plan.get("is_task") and not found:
             if plan.get("about_karma"):
                 self.show_help()
             else:
                 self.say('I\'m best with things you need to get done. Tell me one and I\'ll watch for it, or ask "what can you do?"')
             return
-        found = [path for root in self.roots() for path in self.walk(root).files]
-        options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, found)]
+        paths = [path for root in self.roots() for path in self.walk(root).files]
+        options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, paths)]
         options.append({"path": "*", "label": "Anywhere I can look"})
         options += [{"path": f"@{name}", "label": self.apps.all[name].name} for name in connected]
         first = {"files": options[0]["path"], "anywhere": "*"}.get(plan.get("place", "files"), f"@{plan.get('place')}")
+        if found and found["path"] in [o["path"] for o in options]:
+            first = found["path"]
+        elif found and self.root_of(found["path"]):
+            first = found["path"]
+            options.append({"path": first, "label": self.label(first)})
         options.sort(key=lambda o: o["path"] != first)  # the likeliest place first
         self.say("Here's what I'll look for. I'll tick it myself once I find proof of all of these.", kind="draft",
-                 name=str(plan.get("name") or text).strip()[:80], checks=checks or [""], options=options, asked=text)
+                 name=str(plan.get("name") or text).strip()[:80], checks=checks or [""], options=options, asked=text, due=found["due"] if found else deadline(text), noticed=found and found["id"])
 
-    def confirm(self, message_id, name, checks, target):
+    def confirm(self, message_id, name, checks, target, due=None):
         checks = [c.strip()[:120] for c in checks if c.strip()][:8]
         if not checks:
             raise Problem("Add at least one check, so I know what to look for.")
@@ -509,8 +609,16 @@ class Karma:
             task = self.add_task(name.strip()[:80] or draft["name"], [self.new_check(c) for c in checks], target)
             if name.strip() in ("", draft["name"]):  # their own words say more than the short name. A name they changed says more still
                 task["asked"] = draft.get("asked", "")
+            self.set_due(task, draft.get("due") or 0 if due is None else due)
             draft.update(kind="task", text="", task=task["id"])
-            self.say("I'm watching for it. You don't need to tell me when you're done.")
+            self.ahead.hush(draft.get("noticed"))
+            self.log("watch", task["name"], task)
+            self.say("I'm watching for it. You don't need to tell me when you're done." + (f" It's due {due_label(task['due'])}, and I'll remind you before then." if task["due"] and task["reminded"] < 2 else ""))
+
+    def set_due(self, task, due):
+        """`due` is a time, or 0 for none. What's already close needs no reminder: the user just typed it."""
+        task["due"] = due
+        task["reminded"] = self.ahead.stage(task, time.time()) if due else 0
 
     def replan(self, message_id, name=None, checks=None, target=None):
         """Change a plan the user hasn't agreed to yet. It becomes a new card, so what's on the screen can't be out of date."""
@@ -523,17 +631,29 @@ class Karma:
                 raise Problem("Add at least one check, so I know what to look for.")
             options = sorted(draft["options"], key=lambda o: o["path"] != target)  # the chosen place first
             self.state["messages"].remove(draft)
-            self.say("Here's what I'll look for now.", kind="draft", name=(str(name or "").strip() or draft["name"])[:80], checks=checks, options=options, asked=draft.get("asked", ""))
+            self.say("Here's what I'll look for now.", kind="draft", name=(str(name or "").strip() or draft["name"])[:80], checks=checks, options=options, asked=draft.get("asked", ""),
+                     due=draft.get("due", 0), noticed=draft.get("noticed"))
 
     def drop(self, message_id):
         with self.lock:
+            for message in self.state["messages"]:
+                if message["id"] == message_id:
+                    self.ahead.hush(message.get("noticed"))
             self.state["messages"] = [m for m in self.state["messages"] if m["id"] != message_id]
             self.say("Okay, I won't track that.")
 
     def new_check(self, text):
         return {"id": self.store.new_id(), "text": text, "met": False, "proof": "", "by": ""}
 
-    def edit_checks(self, task_id, checks):
+    def open_file(self, task_id):
+        """Show the file a task is about in its usual app."""
+        path = self.task(task_id)["target"]
+        if not self.root_of(path) or not files.opens(path):
+            raise Problem("I can't open that one for you.")
+        if not files.show(path):
+            raise Problem(f"I couldn't open {os.path.basename(path)}.")
+
+    def edit_checks(self, task_id, checks, due=None):
         with self.lock:
             task = self.task(task_id)
             old = {c["id"]: c for c in task["checks"]}
@@ -547,6 +667,8 @@ class Karma:
             if not kept:
                 raise Problem("A task needs at least one check.")
             task["checks"], task["judged"] = kept, ""
+            if due is not None:
+                self.set_due(task, due)
 
     def flip(self, task_id, check_id):
         """The user overrules Karma, in either direction."""
@@ -869,7 +991,8 @@ class Karma:
             what = [plural(lines, "changed line")] * bool(lines) + [f"{plural(n, 'thing')} you did in {self.apps.all[name].name}" for name, n in counts.items()]
             asked, checks = task.get("asked") or task["name"], [c["text"] for c in ask]
             self.store.log_sent("Prism", listed(what or [plural(len(changes), "changed file name")]), f'To check "{task["name"]}"', judge.redact(f"Asked for: {asked}\nChecks: {'; '.join(checks)}\n\n{evidence}"))
-            judged = {c["id"]: r for c, r in zip(ask, judge.judge(asked, evidence, checks))}
+            with self.at_work(f"Checking {changes[0]['name']}"):
+                judged = {c["id"]: r for c, r in zip(ask, judge.judge(asked, evidence, checks))}
         sure = {c["id"]: {"probability": 1.0, "action": "tick"} for c in unmet if c.get("item") in settled}
         results = [judged.get(c["id"]) or sure.get(c["id"]) or {"probability": 0.0, "action": "watch"} for c in unmet]
         with self.lock:
@@ -889,18 +1012,33 @@ class Karma:
                     ticked.append(check)
                 elif action == "ask" and self.may_ask(check):
                     saw = "something new" if changes[0].get("app") else "changes"
-                    self.say(f'I saw {saw} in {changes[0]["name"]}, but I\'m not sure. Is "{check["text"]}" done?', kind="ask", task=task["id"], check=check["id"])
+                    self.say(f'I saw {saw} in {changes[0]["name"]}, but I\'m not sure. Is "{check["text"]}" done?', kind="ask", task=task["id"], check=check["id"],
+                             seen=self.proof(check, changes), **self.advice(check, result))
+                    self.log("ask", check["text"], task)
                     news = (f'Is "{check["text"]}" done?', f'I saw {saw} for "{task["name"]}", but I\'m not sure. Open Karma to answer.', True)
             if ticked and self.celebrate(task):
                 news = (f"Finished: {task['name']}", ticked[-1]["proof"])
             elif ticked:
                 names = listed([f'"{c["text"]}"' for c in ticked])
                 left = sum(not c["met"] for c in task["checks"])
+                for check in ticked:
+                    self.log("tick", check["text"], task)
                 self.say(f"I ticked {names}. {plural(left, 'check')} left.", kind="task", task=task["id"])
                 news = (f"Ticked: {listed([c['text'] for c in ticked])}", f'{plural(left, "check")} left in "{task["name"]}". {ticked[-1]["proof"]}')
         self.touch()
         if news:  # one for each look, and never for something the user just did in the window
             self.tell(*news)
+
+    @staticmethod
+    def advice(check, result):
+        """What Karma would answer itself, so the user only has to agree or not."""
+        if check.get("doubted"):
+            return {"lean": "", "advice": "You told me earlier that it wasn't, so I'd rather ask."}
+        if result["probability"] >= judge.TICK_AT:
+            return {"lean": "", "advice": "It looks done, but part of it may still be missing."}
+        if result["probability"] >= LIKELY:
+            return {"lean": "yes", "advice": "I think it is."}
+        return {"lean": "", "advice": "I can't tell either way."}
 
     def question_about(self, check_id):
         """The question about this check that still waits for an answer, if any."""
@@ -932,6 +1070,7 @@ class Karma:
     def celebrate(self, task):
         if not all(c["met"] for c in task["checks"]):
             return False
+        self.log("finished", task["name"], task)
         self.say(f'"{task["name"]}" is finished.', kind="finished", task=task["id"])
         return True
 
@@ -998,7 +1137,8 @@ class Karma:
         }
         for _ in range(DRAFT_TRIES):
             self.store.log_sent("Sarvam 105B", f"Headings and changes from {name}", f'To draft "{check["text"]}"', ask)
-            line = sarvam.write_json(LINE_PROMPT, ask, "line", schema, 500)
+            with self.at_work(f"Writing a draft for {name}"):
+                line = sarvam.write_json(LINE_PROMPT, ask, "line", schema, 500)
             text = tidy(str(line.get("text", "")), ask, body, check["text"])
             if text:
                 break
@@ -1012,6 +1152,7 @@ class Karma:
             after = str(line.get("after", "")).strip()
             self.state["suggestions"][sid] = {"task": task_id, "check": check_id, "path": path, "name": self.label(path), "text": text, "drafted": text,
                                               "after": after if after in headings else "", "status": "open", "at": time.time()}
+            self.log("draft", check["text"], task)
             self.say(f'{lead}: "{check["text"]}" isn\'t done yet. I wrote this for {self.label(path)}:', kind="suggestion", suggestion=sid)
 
     def suggestion(self, sid):
@@ -1047,6 +1188,7 @@ class Karma:
             after = self.insert(before, item["after"], text)
             self.write(path, after)
             item.update(status="added", at=time.time(), text=text, before=before, result=hashlib.sha256(after.encode()).hexdigest())
+            self.log("added", item["name"])
             gaps = list(dict.fromkeys(UNFILLED.findall(text)))
             if gaps:
                 self.say(f"Added to {item['name']}. Fill in {listed(gaps)} there, then I'll check it.")
@@ -1125,6 +1267,10 @@ class Karma:
         self.apps.start()
         while not self.stop.wait(self.rest):
             try:
+                self.ahead.step()
+            except Exception as error:  # speaking up is an extra: it must never get in the way of watching
+                print(f"karma ahead: {type(error).__name__}: {error}")
+            try:
                 self.look()
                 if self.trouble:
                     self.trouble = ""
@@ -1146,17 +1292,21 @@ class Karma:
             for t in self.state["tasks"]:
                 met = sum(c["met"] for c in t["checks"])
                 days = int((time.time() - t["created"]) // 86400)
+                due, late = t.get("due") or 0, 0 < (t.get("due") or 0) < time.time()
+                when = f"{'was due' if late else 'due'} {due_label(due)}" if due else ""
                 if met == len(t["checks"]):
                     status = "Finished"
                 elif met:
-                    status = f"{met} of {len(t['checks'])} done"
-                elif t.get("due"):
-                    status = f"Due {day(t['due'])}"
+                    status = f"{met} of {len(t['checks'])} done" + (f", {when}" if when else "")
+                elif when:
+                    status = when[0].upper() + when[1:]
                 else:
                     status = f"Not started for {plural(days, 'day')}" if days >= 2 else "Watching"
                 tasks.append({
                     "id": t["id"], "name": t["name"], "status": status, "met": met,
                     "where": "Anywhere I can look" if t["target"] == "*" else self.label(t["target"]), "drafts": not t["target"].startswith("@"),
+                    "due": due, "late": late and met < len(t["checks"]), "file": os.path.basename(t["target"]) if self.root_of(t["target"]) and files.opens(t["target"]) else "",
+                    "link": next((c["item"].removeprefix("github:") for c in t["checks"] if (c.get("item") or "").startswith("github:https://github.com/")), ""),
                     "checks": [{"id": c["id"], "text": c["text"], "met": c["met"], "proof": c["proof"] or "Nothing seen yet"} for c in t["checks"]],
                 })
             hidden = ("before", "result", "path", "at", "drafted", "approved")
@@ -1175,5 +1325,8 @@ class Karma:
                 "tasks": tasks, "messages": self.state["messages"][-80:],
                 "suggestions": suggestions, "notify": {"able": notify.able(), "on": self.state["notify"]},
                 "removed": removed["task"]["name"] if removed else "",
+                "doing": self.doing[-1] if self.doing else "", "log": self.state["log"][-40:], "needs": self.ahead.needs(), "first": self.ahead.first(),
+                "noticed": [{"id": n["id"], "text": n["text"], "where": n["where"], "when": day(n["due"]) if n["due"] else "", "late": 0 < n["due"] < time.time()} for n in self.ahead.loose()],
+                "brief": self.state["brief"],
                 "sent": self.store.sent(),
             }

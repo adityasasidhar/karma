@@ -21,7 +21,7 @@ It watches the folders and apps you choose, notices when the work is finished, t
 
 </div>
 
-<img src="docs/desktop.png" alt="Karma on a computer: the places it looks on the left, the list with its proof in the middle, and the conversation on the right">
+<img src="docs/desktop.png" alt="Karma on a computer: the places it looks and what it did lately on the left, what needs you and the list in the middle, and the conversation with a brief on the right">
 
 <table>
   <tr>
@@ -45,6 +45,7 @@ Keeping a to-do list is a chore of its own. You finish something, forget to tick
 - **It ticks only on evidence.** A typo fix, a `TODO`, a plan to do it later or a heading with nothing under it shouldn't count.
 - **It shows its proof.** Every tick names the file, commit, email or assignment, the time and, where it can, the line that did it.
 - **It helps with the last bit.** When some of a task is done, it drafts the next missing piece, and writes it only when you tap Add or clearly say yes.
+- **It speaks first.** A short brief each day, a reminder before something is due, and loose ends it found in your own notes.
 - **You can just talk.** Tap the wave for a spoken conversation, and cut in whenever you like.
 - **You stay in charge.** Overrule any tick, and Karma asks before it ticks that check again.
 
@@ -61,7 +62,7 @@ On Windows, type `py` instead of `python3`.
 
 Karma opens in its own window if you have Chrome, Chromium, Edge or Brave, and in your default browser otherwise. It asks for your key, then asks which folders it may look in. That's the whole setup.
 
-A computer-size window shows the places Karma looks, your whole list with its proof, and the conversation side by side. Just start typing to add a task. Make the window narrow, or open Karma on a phone, and only the conversation stays.
+A computer-size window shows the places Karma looks, your whole list with its proof, and the conversation side by side. What needs your answer is always at the top. Just start typing to add a task. Make the window narrow, or open Karma on a phone, and only the conversation stays.
 
 ### Make it a desktop app
 
@@ -122,6 +123,17 @@ flowchart TD
 
 Got one wrong? Tap **That's wrong**. If you answer a question with **Not yet**, Karma leaves it alone for at least an hour, and then asks again only with a better reason. To add a folder, switch one off or turn off notifications, tap **Watching** at the top. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
 
+### Karma speaks first
+
+- **A brief each day.** What you finished, what's due, what needs your answer, and the one thing to start with. It comes at 8:00, or when your laptop wakes up after that. Pick another time under **Daily brief**, or say *"brief me at 9"* or *"no more briefs"*.
+- **Loose ends.** Karma looks for unticked boxes and `TODO`s in notes you changed in the last two weeks, and for promises such as "I'll send the budget tomorrow" in email you sent in the last three days. Tap **Add** to have one watched, or the cross to never see it again.
+- **Deadlines.** Say "by Friday", "before 5 January" or "in two weeks", and the task gets a due date you can change. Karma reminds you a day before and again in the last hours.
+- **News.** A new review request, issue or assignment is mentioned once, when it appears.
+- **Quiet at night.** Between 10 at night and 8 in the morning there are no reminders and no news from apps.
+- **What it's doing.** The line under the title says what Karma is busy with, and **Lately** what it did.
+
+All of this is worked out on your laptop, without a model. Nothing is sent to Sarvam for it until you tap **Add**, except in live mode, where Karma says its news out loud.
+
 ### Things you can ask
 
 | Say | Karma shows |
@@ -129,6 +141,9 @@ Got one wrong? Tap **That's wrong**. If you answer a question with **Not yet**, 
 | "What can you do?" | What it does and can't do, with examples to tap |
 | "What's on my list?" | Every task and how far along it is |
 | "Why did you tick the resume one?" | The proof |
+| "What's new?" or "Good morning" | A brief, right now |
+| "What have you done today?" | What Karma ticked, asked and drafted |
+| "Any loose ends?" | What's still open in your notes and email |
 | "What have you sent?" | The latest requests to Sarvam |
 | "Add a folder" | Where it may look |
 | "Connect Gmail" | How to connect an app |
@@ -161,7 +176,7 @@ Not all work ends up in a file. Say *"connect an app"*, or click **Connect** bes
 
 | App | What Karma sees | What you need |
 |---|---|---|
-| **Gmail** | Email you send. It opens only your Sent folder | An [app password](https://myaccount.google.com/apppasswords), which needs 2-Step Verification |
+| **Gmail** | Email you send, and what you promised in it. It opens only your Sent folder | An [app password](https://myaccount.google.com/apppasswords), which needs 2-Step Verification |
 | **GitHub** | Your pull requests and their test results, issues, reviews and pushes | GitHub's `gh` command, already signed in, or a read-only token that Karma's link fills in for you |
 | **Moodle** | Assignments and quizzes, and when you hand them in | Your college's Moodle address, username and password |
 
@@ -191,6 +206,8 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 - For a draft, the task, the check, the file's headings and the lines you added.
 - What you did in a connected app, such as *Merged pull request #12*, when a task may need it. For Gmail that's who you wrote to, the subject, the names of attachments and your first 300 characters. If a task looks anywhere, only emails that share a word with it are sent.
 - In live mode, everything the microphone picks up while it's on, the conversation, your list with its proof, what's due in your apps, the names of your folders, and the words Karma says out loud. With the mic off, no sound leaves the page.
+
+**Looked at only on your laptop:** your notes and sent email, when Karma searches them for loose ends. One goes to Sarvam only when you tap **Add**, as if you had typed it.
 
 **Never read:** hidden files, links, files named like secrets, email you receive, and what's inside attachments.
 
@@ -227,6 +244,7 @@ The unit tests run on Linux, macOS and Windows on every push.
 karma/
   __main__.py   starts the server and opens the window
   engine.py     tasks, watching, ticking and drafting
+  ahead.py      what Karma says first: briefs, reminders, deadlines and loose ends
   files.py      what Karma may read, and git
   apps.py       Gmail, GitHub and Moodle, only ever read
   judge.py      redaction, diffs and the Prism request
@@ -249,14 +267,15 @@ evals/          checks against the real models
 - Karma reads text files up to 200 KB and git commits. For other files, such as PDFs, it only sees that they changed.
 - It can write in `.md`, `.markdown`, `.txt`, `.tex` and `.rst` files.
 - Without GitHub connected it sees local commits, not pull requests or test results.
-- Karma looks at Gmail and GitHub about once a minute and at Moodle every five, so a tick can take that long.
+- Karma looks at Gmail and GitHub about once a minute and at Moodle every five, so a tick can take that long. While no task needs an app, it looks there every half hour.
+- Deadlines and promises are only recognised in English. A task you dictate in another language is translated first, so its deadline counts too.
 - Moodle works if you sign in with a username and password. If your college sends you to Google or a page of its own, it doesn't yet.
 - Moodle's keys run out after a while, usually twelve weeks. Karma then asks you to connect again.
 - Changing your Google password cancels app passwords, so you'd need a new one.
 - Notifications use what your system already has. On Linux that's `notify-send`, which a few distributions leave out.
 - Live mode works on the laptop only, because phone browsers keep the microphone for encrypted pages. It uses Sarvam credits the whole time the mic is on, so the mic turns itself off after three minutes without a word.
 - Live mode has been tried in Chrome on Linux. If Karma hears itself through your speakers, use headphones or hold-to-talk.
-- Karma doesn't start by itself when you log in. Open it once, and it watches until you quit it or shut down.
+- Karma starts by itself only if you tick **Start when I log in**. Otherwise open it once, and it watches until you quit it or shut down.
 - The laptop must be awake for Karma to notice anything. Tasks sent from a phone meanwhile wait on the phone.
 
 ## Credits

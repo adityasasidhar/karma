@@ -4,7 +4,7 @@ export const PETAL = "M100 97C74 50 71 26 100 4C129 26 126 50 100 97Z";
 export let S = null; // what the laptop last told us
 export const after = []; // run after each redraw
 let offline = false;
-const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, given: {}, signing: false, allDone: false };
+const ui = { open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, given: {}, signing: false, allDone: false, due: {} };
 
 /* ---------- building blocks ---------- */
 
@@ -32,6 +32,7 @@ export const ICONS = {
   right: "M9 6l6 6-6 6",
   cross: "M5 5l14 14M19 5L5 19",
   plus: "M12 5v14M5 12h14",
+  day: "M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 10.500h16M8.500 3.500V8M15.500 3.500V8",
   folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   moon: "M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5A8.5 8.5 0 1 0 20.5 14.2Z",
   sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M4.9 4.900l1.4 1.400M17.7 17.700l1.4 1.400M2 12h2M20 12h2M4.9 19.100l1.4-1.400M17.7 6.300l1.4-1.4",
@@ -270,15 +271,27 @@ const checkRows = (texts, change, remove, add) => h("div", { class: "checks" },
     texts.length > 1 && cross(`Remove check ${i + 1}`, () => remove(i)))),
   h("button", { type: "button", class: "line add", onclick: add }, icon(ICONS.plus, 24, { "stroke-width": 1.8 }), "Add a check"));
 
+/** A time as the day it's on here, the way a date field wants it. */
+const dayOf = (at) => { const d = new Date(at * 1000); return at ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : ""; };
+/** The day something is due, to set or clear. */
+function dueField(value, change) {
+  const field = h("input", { type: "date", "aria-label": "Due", value, oninput: () => { change(field.value); clear.hidden = !field.value; field.classList.toggle("blank", !field.value); }, onclick: () => { try { field.showPicker(); } catch { /* typing works too */ } } });
+  const clear = cross("Remove the due date", (e) => { e.preventDefault(); field.value = ""; change(""); clear.hidden = true; field.classList.add("blank"); });
+  clear.hidden = !value;
+  field.classList.toggle("blank", !value);
+  return h("label", { class: "where" }, icon(ICONS.day, 24, { "stroke-width": 1.6 }), h("span", {}, "Due"), field, clear);
+}
+
 const checkLine = (task, check) => h("div", { class: "check" }, mark(check.met),
   h("div", {}, h("b", {}, check.text), h("div", { class: "mut" }, check.proof)),
   glass(check.met ? "That's wrong" : "Mark done", () => act("flip", { task: task.id, check: check.id })));
 const looking = (task) => h("div", { class: "mut" }, `Looking in: ${task.where}`);
-const startEdit = (task, key) => { ui.editing[key] = task.checks.map((c) => ({ id: c.id, text: c.text })); render(); };
+const startEdit = (task, key) => { ui.due[key] = dayOf(task.due); ui.editing[key] = task.checks.map((c) => ({ id: c.id, text: c.text })); render(); };
 const editor = (task, key, edits) => [
   checkRows(edits.map((c) => c.text), (i, now) => { edits[i].text = now; }, (i) => { edits.splice(i, 1); render(); }, () => { edits.push({ text: "" }); render(); }),
+  dueField(ui.due[key], (now) => { ui.due[key] = now; }),
   h("div", { class: "row" },
-    pill("Save", async () => { if (await act("edit", { task: task.id, checks: edits })) { delete ui.editing[key]; render(); } }, true),
+    pill("Save", async () => { if (await act("edit", { task: task.id, checks: edits, ...(ui.due[key] !== dayOf(task.due) && { due: ui.due[key] }) })) { delete ui.editing[key]; render(); } }, true),
     pill("Cancel", () => { delete ui.editing[key]; render(); }))];
 
 function taskRow(task, key, startOpen) {
@@ -306,20 +319,24 @@ function taskRow(task, key, startOpen) {
     body.append(looking(task),
       h("div", { class: "row" },
         next && task.drafts && pill("Draft it for me", () => act("draft", { task: task.id, check: next.id }), true, { disabled: S.busy }),
+        next && shows(task, pill),
         pill("Edit checks", () => startEdit(task, key)),
         pill("Delete task", () => act("delete", { task: task.id }))));
   }
   row.append(body);
   return row;
 }
+/** A way to get to the work itself: the file, or the page on GitHub. */
+const shows = (task, make, main = false) => task.link ? h("a", { class: `${make === glass ? "pill glass" : "pill"}${main ? " main" : ""}`, href: task.link, target: "_blank", rel: "noreferrer" }, "Open on GitHub")
+  : task.file && S.local && (make === glass ? glass(`Open ${task.file}`, () => act("open", { task: task.id })) : pill(`Open ${task.file}`, () => act("open", { task: task.id }), main));
 function removedRow() {
   return S.removed && h("div", { class: "task pad", "data-row": "removed" },
     h("div", { class: "undo" }, h("span", { class: "mut" }, `Deleted "${S.removed}"`), glass("Undo", () => act("restore"))));
 }
 function draftCard(m) {
-  const local = (ui.lines[m.id] ??= { name: m.name, checks: [...m.checks], target: m.options[0].path });
+  const local = (ui.lines[m.id] ??= { name: m.name, checks: [...m.checks], target: m.options[0].path, due: dayOf(m.due) });
   const ready = local.checks.some((c) => c.trim());
-  const go = pill("Looks right", () => act("confirm", { message: m.id, ...local }), true, { disabled: !ready });
+  const go = pill("Looks right", () => { const { due, ...rest } = local; act("confirm", { message: m.id, ...rest, ...(due !== dayOf(m.due) && { due }) }); }, true, { disabled: !ready });
   const hint = h("div", { class: "mut", hidden: ready }, "Add at least one check, so I know what to look for.");
   const watch = () => { const ok = local.checks.some((c) => c.trim()); go.disabled = !ok; hint.hidden = ok; };
   const where = h("select", { "aria-label": "Where to look", onchange: (e) => { local.target = e.target.value; } }, m.options.map((o) => h("option", { value: o.path }, o.label)));
@@ -329,9 +346,10 @@ function draftCard(m) {
     checkRows(local.checks, (i, now) => { local.checks[i] = now; watch(); }, (i) => { local.checks.splice(i, 1); render(true); }, () => { local.checks.push(""); render(true); }),
     hint,
     h("label", { class: "where" }, icon(ICONS.folder, 24, { "stroke-width": 1.6 }), h("span", {}, "Look in"), where, icon(ICONS.down, 16)),
+    dueField(local.due, (now) => { local.due = now; }),
     h("div", { class: "row" }, go, pill("Not a task", () => act("drop", { message: m.id }))));
 }
-function suggestionCard(m) {
+function suggestionCard(m, box = "card pad") {
   const item = S.suggestions[m.suggestion];
   if (!item) return null;
   const id = m.suggestion, editing = ui.editing["s" + id];
@@ -342,7 +360,8 @@ function suggestionCard(m) {
       h("div", { class: "undo" }, h("span", { class: "mut" }, item.status === "added" ? `Added to ${item.name}` : "You said it's already done"), glass("Undo", () => act("undo", { suggestion: id }))));
   }
   const text = editing ?? item.text;
-  return h("div", { class: "card pad" },
+  return h("div", { class: box },
+    box !== "card pad" && h("b", {}, m.text),
     editing === undefined ? h("div", { class: "draftline" }, text)
       : h("textarea", { class: "field", rows: 4, "aria-label": "Text to add", value: text, oninput: (e) => { ui.editing["s" + id] = e.target.value; } }),
     item.after && h("div", { class: "mut" }, `Goes under "${item.after.replace(/^#+\s*/, "")}"`),
@@ -369,6 +388,7 @@ function placesCard(m) {
     h("label", { class: "pick line" }, h("span", {}, f.label, f.full && h("span", { class: "mut" }, " Too many files to follow the deepest ones")), h("input", { type: "checkbox", checked: f.on, onchange: () => act("toggle_folder", { path: f.path }) }))),
     S.apps.map((a) => appRow(m, a)),
     S.local && S.notify.able && h("label", { class: "pick line" }, h("span", {}, "Desktop notifications"), h("input", { type: "checkbox", checked: S.notify.on, onchange: () => act("notify") })),
+    briefPick("line"), S.local && h("label", { class: "pick line" }, h("span", {}, "Start when I log in"), h("input", { type: "checkbox", checked: S.login, onchange: () => act("login") })),
     S.local && h("div", { class: "row" }, pill("Add a folder", () => { ui.adding = m.id; ui.picked = ui.browse = null; render(); }),
       pill("Quit Karma", quit)));
 }
@@ -380,6 +400,39 @@ const dueRow = (d) => h("div", { class: "line app", "data-row": `due${d.item}` }
 function dueCard() {
   if (!S.due.length) return h("div", { class: "card pad mut" }, "Nothing is waiting any more.");
   return h("div", { class: "card pad" }, S.due.map(dueRow));
+}
+
+/** A loose end from the user's own notes or email. */
+const looseRow = (n) => h("div", { class: "line app", "data-row": `loose${n.id}` },
+  h("span", {}, h("b", {}, n.text), h("span", { class: "mut" }, [n.where, n.when && `${n.late ? "was due" : "due"} ${n.when}`].filter(Boolean).join(", "))),
+  glass("Add", () => act("take", { noticed: n.id }), { "aria-label": `Add ${n.text}`, disabled: S.busy }), cross(`Don't show "${n.text}" again`, () => act("hush", { noticed: n.id })));
+const looseCard = () => h("div", { class: "card pad" }, S.noticed.length ? S.noticed.map(looseRow) : h("div", { class: "mut" }, "Nothing is left open here."));
+
+const DID = { tick: (x) => `Ticked "${x}"`, finished: (x) => `Finished "${x}"`, ask: (x) => `Asked about "${x}"`, draft: (x) => `Wrote a draft for "${x}"`, added: (x) => `Added a draft to ${x}`, watch: (x) => `Started watching for "${x}"` };
+const did = (e) => (DID[e.kind] ?? String)(e.text);
+function dayName(at) {
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 86400000);
+  return ["Today", "Yesterday"][days] ?? new Date(at * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+}
+function logCard() {
+  const days = Map.groupBy ? Map.groupBy([...S.log].reverse(), (e) => dayName(e.at)) : new Map([["Lately", [...S.log].reverse()]]);
+  return h("div", { class: "card pad" }, h("div", { class: "scroll" }, [...days].map(([name, all]) => h("div", { class: "days" }, h("b", {}, name),
+    all.map((e) => h("div", { class: "did" }, h("span", {}, did(e)), h("time", { class: "mut" }, time(e.at))))))));
+}
+/** The one thing to start with, why, and a way straight into it. */
+function firstRow(task) {
+  const { check, draft } = S.first, opens = shows(task, pill, true);
+  return h("div", { class: "row" }, opens,
+    draft && pill("Draft what's missing", () => act("draft", { task: task.id, check }), !opens, { disabled: S.busy }),
+    pill("Not today", () => act("later", { task: task.id })));
+}
+const looseShown = () => S.messages.some((m) => m.kind === "noticed");
+function briefCard() {
+  const task = S.first && S.tasks.find((t) => t.id === S.first.task), wide = roomy.matches, waits = S.due.filter((d) => !d.added);
+  return h("div", { class: "stack" },
+    task && h("div", { class: "card alert" }, flower(44, task.met / task.checks.length), h("div", {}, h("h2", {}, `Start with "${task.name}"`), h("div", { class: "mut" }, S.first.why), firstRow(task))),
+    !wide && waits.length > 0 && h("div", { class: "card pad" }, waits.slice(0, 3).map(dueRow)),
+    !wide && S.noticed.length > 0 && !looseShown() && looseCard());
 }
 
 /* ---------- connected apps ---------- */
@@ -477,11 +530,14 @@ const micCard = ({ text, hint, again }) => h("div", { class: "card alert" },
   cross("Dismiss", () => notice("")));
 const tries = (...texts) => h("div", { class: "row" }, texts.map((x) => pill(x, () => say(x))));
 const HELP = () => [
+  ["I tell you what matters", "Each morning, and before something is due. I also look for things you left open in your notes."],
   ["I tick it off, with proof", "A file you saved or a commit has to show it's done. If I'm not sure, I ask."],
   ["I can draft what's missing", "Once part of a task is done. It goes in your file only when you tap Add, or clearly say yes out loud."],
   canRecord && ["You can just talk", "Tap the wave beside the mic, and cut in whenever you like."],
   ["I only look where you let me", "In the folders you pick, and in Gmail, GitHub and Moodle if you connect them. For anything else, open the task and tap Mark done."],
 ].filter(Boolean);
+const reasons = (m) => m.advice && h("div", { class: "mut" }, `${m.advice} ${m.seen ? `I saw ${m.seen}` : ""}`);
+const answers = (m) => h("div", { class: "row" }, pill("Yes, it's done", () => act("answer", { message: m.id, yes: true }), m.lean !== ""), pill("Not yet", () => act("answer", { message: m.id, yes: false })));
 export function build(m) {
   if (m.role === "user") return h("div", { class: "me" }, h("span", {}, m.text));
   const task = m.task && S.tasks.find((t) => t.id === m.task);
@@ -491,15 +547,17 @@ export function build(m) {
     case "task": return talk(m.text, task ? h("div", { class: "card" }, taskRow(task, m.id, m.open)) : S.removed && h("div", { class: "card" }, removedRow()));
     case "finished": return talk(m.text, h("div", { class: "stack" }, fullBloom(task), task && h("div", { class: "card" }, taskRow(task, m.id))));
     case "suggestion": return talk(m.text, suggestionCard(m));
-    case "ask": return talk(m.text, m.answer ? h("div", { class: "mut" }, m.answer) : task && h("div", { class: "row" },
-      pill("Yes, it's done", () => act("answer", { message: m.id, yes: true }), true), pill("Not yet", () => act("answer", { message: m.id, yes: false }))));
+    case "ask": return talk(m.text, m.answer ? h("div", { class: "mut" }, m.answer) : task && h("div", { class: "stack" }, reasons(m), answers(m)));
+    case "brief": return talk(m.text, briefCard());
+    case "noticed": return talk(m.text, roomy.matches ? S.noticed.length > 0 && h("div", { class: "mut" }, "They're on the left, under your tasks.") : looseCard());
+    case "log": return talk(m.text, logCard());
     case "sent": return talk(m.text, sentCard());
     case "places": return talk(m.text, placesCard(m));
     case "due": return talk(m.text, dueCard());
-    case "examples": return talk(m.text, tries("Update my resume", "Finish my README"));
+    case "examples": return talk(m.text, !roomy.matches && tries("Update my resume", "Finish my README")); // the board has some too
     case "help": return talk(m.text, h("div", { class: "stack" },
       h("div", { class: "card pad" }, HELP().map(([what, more]) => h("div", {}, h("b", {}, what), h("div", { class: "mut" }, more)))),
-      S.started && tries("Update my resume", "What's on my list?", S.due.length ? "What's due?" : "Connect an app")));
+      S.started && tries("What's new?", "What's on my list?", S.due.length ? "What's due?" : "Connect an app")));
     default: return talk(m.text, null, m.error);
   }
 }
@@ -513,8 +571,12 @@ export function depends(m) {
   if (m.kind === "suggestion") return [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined];
   if (m.kind === "help") return [m, S.started, !!S.due.length];
   if (m.kind === "due") return [m, S.due];
+  if (m.kind === "brief") return [m, S.first, S.first && S.tasks.find((t) => t.id === S.first.task), S.busy, roomy.matches || [S.due, S.noticed, looseShown()]];
+  if (m.kind === "noticed") return [m, S.noticed, S.busy, roomy.matches];
+  if (m.kind === "examples") return [m, roomy.matches];
+  if (m.kind === "log") return [m, S.log.at(-1)?.at];
   if (m.kind === "sent") return [m, S.sent.map((x) => x.id), ui.sent];
-  if (m.kind === "places") return [m, S.folders, S.apps, S.notify, connecting(m)?.id, ui.signing, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
+  if (m.kind === "places") return [m, S.folders, S.apps, S.notify, S.login, S.brief, connecting(m)?.id, ui.signing, ui.adding === m.id && [ui.browse?.path, [...(ui.picked?.keys() ?? [])]]];
   return m;
 }
 function setup() {
@@ -533,29 +595,55 @@ const roomy = matchMedia("(min-width: 900px) and (min-height: 480px)"), roomier 
 let undone, fresh; // a deletion that's no news here any more, and one that still is
 
 function plot(task) {
-  const key = `board:${task.id}`, edits = ui.editing[key], next = task.checks.find((c) => !c.met), { from, age } = growth(task);
-  return h("article", { class: "plot", "data-row": key }, flower(92, task.met / task.checks.length, from, age),
-    h("div", { class: "about" }, h("h3", {}, task.name), h("div", { class: "mut" }, task.status),
+  const key = `board:${task.id}`, edits = ui.editing[key], next = task.checks.find((c) => !c.met), { from, age } = growth(task), first = S.first?.task === task.id && !edits;
+  return h("article", { class: first ? "plot first" : "plot", "data-row": key }, flower(92, task.met / task.checks.length, from, age),
+    h("div", { class: "about" }, first && S.tasks.filter(isOpenTask).length > 1 && h("div", { class: "tag" }, "Start here"),
+      h("h3", {}, task.name), h("div", { class: task.late ? "mut late" : "mut" }, task.status),
       edits ? editor(task, key, edits) : [
         ...task.checks.map((check) => checkLine(task, check)),
+        first && h("div", { class: "start" }, firstRow(task)),
         h("div", { class: "foot" }, looking(task), h("div", { class: "row" },
-          next && task.drafts && glass("Draft it for me", () => act("draft", { task: task.id, check: next.id }), { disabled: S.busy }),
-          glass("Edit checks", () => startEdit(task, key)),
+          !first && next && shows(task, glass),
+          !(first && S.first.draft) && next && task.drafts && glass("Draft it for me", () => act("draft", { task: task.id, check: next.id }), { disabled: S.busy }),
+          glass("Edit", () => startEdit(task, key), { "aria-label": `Edit ${task.name}` }),
           glass("Delete", () => act("delete", { task: task.id }), { "aria-label": `Delete ${task.name}` })))]));
 }
+const isOpenTask = (t) => t.met < t.checks.length;
+/** Something that waits for an answer: a question, or a draft to look at. */
+function need(m) {
+  if (m.kind === "suggestion") return h("div", { "data-row": `need${m.id}` }, suggestionCard(m, "need"));
+  const task = S.tasks.find((t) => t.id === m.task), check = task?.checks.find((c) => c.id === m.check);
+  return h("div", { class: "need", "data-row": `need${m.id}` }, h("b", {}, `Is "${check?.text}" done?`), h("div", { class: "mut" }, `For "${task?.name}". `, m.advice), m.seen && h("div", { class: "seen" }, `I saw ${m.seen}`), answers(m));
+}
+const many = (n, one, more) => n === 1 ? `One ${one}` : `${n} ${more}`;
+/** What Karma is doing this moment, or the last thing it did. */
+function nowLine() {
+  const last = S.log.at(-1);
+  return S.doing ? `${S.doing}` : S.paused ? "Paused. I'm not looking at anything." : last ? `${did(last)}, ${dayName(last.at) === "Today" ? "" : `${dayName(last.at).toLowerCase()} `}${time(last.at)}` : "I'm watching. You'll see here what I do.";
+}
 function board() {
-  const open = S.tasks.filter((t) => t.met < t.checks.length), done = S.tasks.filter((t) => t.met === t.checks.length).reverse();
-  const waits = S.due.filter((d) => !d.added), few = ui.allDone ? done : done.slice(0, 6);
+  const all = S.tasks.filter(isOpenTask), done = S.tasks.filter((t) => !isOpenTask(t)).reverse();
+  const place = (t) => [S.first?.task === t.id ? 0 : 1, t.due || Infinity];
+  const open = all.map((t) => [place(t), t]).sort(([a], [b]) => a[0] - b[0] || (a[1] === b[1] ? 0 : a[1] - b[1])).map(([, t]) => t);
+  const waits = S.due.filter((d) => !d.added), few = ui.allDone ? done : done.slice(0, 6), needs = S.needs;
+  const empty = !open.length && !needs.length;
   return h("div", { class: "sheet" },
-    h("h2", {}, open.length ? `${open.length} ${open.length === 1 ? "thing" : "things"} to do` : done.length ? "All done" : "Nothing to do yet"),
-    !open.length && h("p", { class: "mut" }, "Tell me what you need to get done, and I'll put it here. Then just do it. I tick it off when I see the proof."),
-    !open.length && h("div", { class: "idle" }, flower(190, done.length ? 1 : 0)),
+    empty && h("div", { class: "idle" }, flower(150, done.length ? 1 : 0)),
+    h("h2", {}, needs.length ? many(needs.length, "thing needs you", "things need you") : open.length ? many(open.length, "thing to do", "things to do") : done.length ? "All done" : "What do you want to get done?"),
+    empty ? h("p", { class: "mut" }, "Tell me, then just do it. I look at the work itself, and tick it off when I see the proof.")
+      : h("p", { class: "mut now" }, h("i", {}), h("span", { id: "now" }, nowLine())),
+    empty && tries("Update my resume", "Finish my report by Friday", "What can you do?"),
+    needs.length > 0 && h("div", { class: "needs" }, needs.map(need)),
+    needs.length > 0 && open.length > 0 && h("h3", { class: "soft gap" }, many(open.length, "thing to do", "things to do")),
     open.map(plot),
     S.removed && S.removed !== undone && removedRow(),
-    waits.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, "Waiting for you"), waits.map(dueRow)),
+    !empty && h("button", { type: "button", class: "line add", onclick: () => $("message").focus() }, icon(ICONS.plus, 22, { "stroke-width": 1.8 }), "Add a task"),
+    S.noticed.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, "Still open in your notes and email"), S.noticed.map(looseRow)),
+    waits.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, "Waiting in your apps"), waits.map(dueRow)),
     done.length > 0 && h("div", { class: "part finished" }, h("h3", { class: "soft" }, "Finished"), few.map((t) => taskRow(t, `board:${t.id}`)),
       few.length < done.length && link(`Show all ${done.length}`, () => { ui.allDone = true; render(); })));
 }
+const lately = () => S.log.filter((e) => e.kind !== "watch").slice(-3).reverse(); // they know what they added themselves
 function side() {
   const place = (name, more, on, flip) => h("label", { class: "pick" }, h("span", {}, name, more && h("span", { class: "mut" }, more)), h("input", { type: "checkbox", "aria-label": `Look in ${name}`, checked: on, onchange: flip }));
   return h("div", { class: "places" }, h("h2", { class: "soft" }, "Where I look"),
@@ -563,9 +651,19 @@ function side() {
     S.apps.map((a) => a.connected && !a.refused ? place(a.name, a.trouble || a.who, a.on, () => act("toggle_app", { app: a.id }))
       : h("div", { class: "pick" }, h("span", {}, a.name, a.refused && h("span", { class: "mut" }, a.trouble)), S.local && glass("Connect", () => say(`Connect ${a.name}`), { "aria-label": `Connect ${a.name}` }))),
     S.local && h("button", { type: "button", class: "line add", onclick: () => { ui.addAfter = placesNow()?.id ?? ""; act("places"); } }, icon(ICONS.plus, 20, { "stroke-width": 1.8 }), "Add a folder"),
+    lately().length > 0 && h("div", { class: "lately" }, h("header", {}, h("h2", { class: "soft" }, "Lately"), link("See more", () => say("What have you done lately?"))), lately().map((e) => h("div", {}, did(e), h("time", { class: "mut" }, dayName(e.at) === "Today" ? time(e.at) : dayName(e.at))))),
     h("div", { class: "end" },
+      briefPick(), S.local && h("label", { class: "pick" }, h("span", {}, "Start when I log in"), h("input", { type: "checkbox", checked: S.login, onchange: () => act("login") })),
       S.local && S.notify.able && h("label", { class: "pick" }, h("span", {}, "Desktop notifications"), h("input", { type: "checkbox", checked: S.notify.on, onchange: () => act("notify") })),
       link("What have you sent?", () => say("What have you sent?")), S.local && link("Quit Karma", quit)));
+}
+/** When Karma gives its daily brief. A time that was said in the conversation joins the choices. */
+function briefPick(line = "") {
+  const clock = (at) => new Date(2026, 0, 1, ...at.split(":")).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const times = [...new Set(["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "18:00", "21:00", S.brief].filter(Boolean))].sort();
+  const pick = h("select", { "aria-label": "Daily brief", onchange: () => act("brief", { at: pick.value }) }, h("option", { value: "" }, "Off"), times.map((at) => h("option", { value: at }, clock(at))));
+  pick.value = S.brief;
+  return h("label", { class: `pick ${line}` }, h("span", {}, "Daily brief"), pick);
 }
 const placesNow = () => S.messages.findLast((m) => m.kind === "places");
 const panes = {};
@@ -594,8 +692,10 @@ function spread() {
     const name = fresh = S.removed;
     setTimeout(() => { if (fresh === name) { undone = name; render(); } }, 30000);
   }
-  pane("board", [S.tasks, S.removed !== undone && S.removed, S.busy, S.due, ui.allDone, own(ui.open), own(ui.editing).map(([k, v]) => [k, v.length])], board);
-  if (roomier.matches) pane("side", [S.folders, S.apps, S.notify, S.local], side);
+  pane("board", [S.tasks, S.removed !== undone && S.removed, S.busy, S.due, S.first, S.noticed, S.needs.map((m) => [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined]), ui.allDone, own(ui.open), own(ui.editing).map(([k, v]) => [k, v.length])], board);
+  if ($("now")) relabel($("now"), nowLine());
+  $("board").classList.toggle("busy", !!S.doing);
+  if (roomier.matches) pane("side", [S.folders, S.apps, S.notify, S.local, S.login, S.brief, lately()], side);
 }
 for (const size of [roomy, roomier]) size.addEventListener("change", () => render(true));
 
@@ -622,7 +722,7 @@ function render(force = false) {
   const last = S.messages.at(-1)?.id;
   for (const m of S.messages) rows.push([m.id, JSON.stringify(depends(m)), () => build(m)]);
   if (S.started && !S.key && S.local) rows.push(["key", `key${S.rejected}`, () => keyAsk("I need your Sarvam API key to keep going.")]);
-  if (S.busy) rows.push(["busy", "busy", () => h("div", { class: "note" }, "Thinking")]);
+  if (S.busy) rows.push(["busy", `busy${S.doing}`, () => h("div", { class: "note working" }, S.doing || "Thinking")]);
   waiting().forEach((text, i) => rows.push([`q${i}`, text, () => h("div", { class: "me" }, h("span", {}, text))]));
   if (offline && waiting().length) rows.push(["qn", "qn", () => h("div", { class: "note" }, "I'll add this when your laptop is back.")]);
   if (ui.notice) rows.push(["notice", JSON.stringify(ui.notice), () => ui.notice.again ? h("div", { class: "karma" }, micCard(ui.notice)) : talk(ui.notice, null, true)]);
@@ -655,7 +755,7 @@ function render(force = false) {
 
   const on = [...S.folders, ...S.apps].filter((x) => x.on).length;
   relabel($("status"), offline ? (S.local ? "Karma isn't running" : "Laptop asleep or offline")
-    : !S.started ? "Not watching yet" : S.paused ? "Paused" : !on ? "Not watching"
+    : !S.started ? "Not watching yet" : S.doing && !roomy.matches ? S.doing : S.paused ? "Paused" : !on ? "Not watching"
     : S.local ? `Watching ${on} ${on === 1 ? "place" : "places"}` : "Laptop connected");
   $("places").disabled = !S.started || offline || (roomy.matches && roomier.matches); // there the places are on screen already
   $("pause").hidden = !S.started;

@@ -15,7 +15,8 @@ import time
 from collections import deque
 
 from . import files, judge, sarvam, ws
-from .engine import Problem, day
+from .ahead import day, due_label
+from .engine import Problem
 
 HEAR_RATE, SPEAK_RATE = 16000, 24000  # samples a second, 16-bit mono
 PAUSE_MS = 400  # this much silence ends a turn
@@ -874,7 +875,7 @@ class Live:
             for task in state["tasks"][-25:]:
                 left, all_of = sum(not c["met"] for c in task["checks"]), len(task["checks"])
                 where = "anywhere you can look" if task["target"] == "*" else karma.label(task["target"])
-                out.append(f"- {task['name']} [{task['id']}] ({'finished' if not left else f'{left} of {all_of} left'}), looking in {where}")
+                out.append(f"- {task['name']} [{task['id']}] ({'finished' if not left else f'{left} of {all_of} left'}{f", due {due_label(task['due'])}" if left and task.get('due') else ''}), looking in {where}")
                 out += [f"  - {c['text']} [{c['id']}]: {'done. ' + about_them(c['proof']) if c['met'] else 'not done yet, you are watching for it'}" for c in task["checks"] if left or len(state["tasks"]) < 8]
             plan, draft = self.plan(), self.draft()[1]
             spoken = NAMES.get(self.settings["last"][:2], "English")
@@ -962,7 +963,7 @@ class Live:
 
     def describe(self, plan):
         others = ", ".join(o["label"] for o in plan["options"][1:])
-        return f'"{plan["name"]}" is done when: {"; ".join(plan["checks"])}. Looking in: {plan["options"][0]["label"]}.' + (f" It could look in these instead: {others}." if others else "")
+        return f'"{plan["name"]}" is done when: {"; ".join(plan["checks"])}. Looking in: {plan["options"][0]["label"]}.' + (f" Due {due_label(plan['due'])}." if plan.get("due") else "") + (f" It could look in these instead: {others}." if others else "")
 
     def said_yes(self, turn, question, sure=judge.YES_AT, plain=False):
         """Prism checks that the user really agreed, so neither a misheard word nor text in a file can do it for them."""

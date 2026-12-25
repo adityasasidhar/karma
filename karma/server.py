@@ -6,6 +6,7 @@ import os
 import secrets
 import socket
 import socketserver
+import subprocess
 import sys
 import threading
 import time
@@ -14,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import files, sarvam, store, ws
+from .ahead import from_day
 from .engine import Problem
 from .live import Live
 
@@ -84,6 +86,7 @@ class Server(ThreadingHTTPServer):
 
 
 def make_server(karma, access, host="127.0.0.1", port=4747):
+    from . import desktop  # here, because it needs this module itself
     names = {f"127.0.0.1:{port}", f"localhost:{port}"}
     if host != "127.0.0.1" and lan_address():
         names.add(f"{lan_address()}:{port}")
@@ -142,7 +145,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 since = int(query["since"]) if query.get("since", "").isdigit() else 0
                 with karma.changed:
                     karma.changed.wait_for(lambda: karma.version != since, timeout=20)
-                return self.reply(200, {**karma.view(), "local": self.is_local()})
+                return self.reply(200, {**karma.view(), "local": self.is_local(), "login": self.is_local() and desktop.starts_at_login()})
             if url.path == "/api/live":
                 return self.live()
             if url.path == "/api/folders" and self.is_local():
@@ -208,7 +211,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
 
         def act(self, do):
             action = do["action"]
-            if action in ("folders", "key", "notify", "connect", "disconnect", "quit") and not self.is_local():
+            if action in ("folders", "key", "notify", "connect", "disconnect", "quit", "login", "open") and not self.is_local():
                 raise Problem("Do that on your laptop.")
             if action == "say":
                 karma.hear(str(do["text"]))
@@ -238,11 +241,26 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
             elif action == "pause":
                 karma.state["paused"] = not karma.state["paused"]
             elif action == "confirm":
-                karma.confirm(do["message"], str(do["name"]), [str(c) for c in do["checks"]], str(do["target"]))
+                karma.confirm(do["message"], str(do["name"]), [str(c) for c in do["checks"]], str(do["target"]), from_day(str(do["due"])) if "due" in do else None)
             elif action == "drop":
                 karma.drop(do["message"])
             elif action == "edit":
-                karma.edit_checks(do["task"], list(do["checks"]))
+                karma.edit_checks(do["task"], list(do["checks"]), from_day(str(do["due"])) if "due" in do else None)
+            elif action == "open":
+                karma.open_file(do["task"])
+            elif action == "later":
+                karma.ahead.later(do["task"])
+            elif action == "take":
+                karma.in_background(karma.take, str(do["noticed"]))
+            elif action == "hush":
+                karma.ahead.hush(str(do["noticed"]))
+            elif action == "brief":
+                karma.set_brief(str(do["at"]))
+            elif action == "login":
+                try:
+                    desktop.start_at_login(not desktop.starts_at_login())
+                except (OSError, subprocess.SubprocessError) as error:
+                    raise Problem("I couldn't change that on this system.") from error
             elif action == "flip":
                 karma.flip(do["task"], do["check"])
             elif action == "answer":
