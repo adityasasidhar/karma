@@ -30,15 +30,33 @@ const ICONS = {
   moon: "M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5A8.5 8.5 0 1 0 20.5 14.2Z",
   sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M4.9 4.900l1.4 1.400M17.7 17.700l1.4 1.400M2 12h2M20 12h2M4.9 19.100l1.4-1.400M17.7 6.300l1.4-1.4",
 };
-function flower(size, share = 1, one = "") {
-  const lit = Math.floor(share * 6 + 1e-9);
-  const petals = [...Array(6)].map((_, k) => {
-    const fill = one || (k % 2 ? "#F47A1F" : "#FFA24F");
-    return h("path", { d: PETAL, transform: `rotate(${k * 60} 100 100)`, fill, "fill-opacity": k < lit ? 1 : 0.1, stroke: one ? "none" : "#F47A1F", "stroke-width": 4, "stroke-linejoin": "round" });
-  });
-  return h("svg", { width: size, height: size, viewBox: "0 0 200 200", "aria-hidden": "true" }, petals);
+const petals = (share) => Math.floor(share * 6 + 1e-9);
+function flower(size, share = 1, from = 6, age = Infinity) {
+  // Petals after `from` open one by one. `age` is how long ago that began, so a redraw carries on instead of starting over.
+  const lit = petals(share), moving = age < 2000;
+  const petal = (k, on, extra) => h("path", { d: PETAL, fill: k % 2 ? "#F47A1F" : "#FFA24F", "fill-opacity": on ? 1 : 0.1, stroke: "#F47A1F", "stroke-width": 4, "stroke-linejoin": "round", ...extra });
+  return h("svg", { width: size, height: size, viewBox: "0 0 200 200", "aria-hidden": "true" }, [...Array(6)].map((_, k) => {
+    const fresh = moving && k >= from && k < lit;
+    const top = petal(k, k < lit, fresh && { class: "new" });
+    if (fresh) top.style.animationDelay = `${Math.round((k - from) * 110 - age)}ms`;
+    return h("g", { transform: `rotate(${k * 60} 100 100)` }, fresh && petal(k, false), top);
+  }));
+}
+const grown = new Map(); // task id -> petals now, petals before, and when they grew
+function growth(task) {
+  const now = petals(task.met / task.checks.length), was = grown.get(task.id);
+  if (!was || was.now !== now) grown.set(task.id, { now, from: was ? was.now : now, at: was && now > was.now ? performance.now() : -Infinity });
+  const { from, at } = grown.get(task.id);
+  return { from, age: performance.now() - at };
+}
+function fullBloom(task) {
+  const age = task && task.met === task.checks.length ? growth(task).age : Infinity;
+  const svg = flower(120, 1, 0, age);
+  if (age < 2000) { svg.setAttribute("class", "bloom"); svg.style.animationDelay = `${Math.round(-age)}ms`; }
+  return h("div", { class: "flower" }, svg);
 }
 const pill = (text, onclick, main = false, extra = {}) => h("button", { type: "button", class: main ? "pill main" : "pill", onclick, ...extra }, text);
+const glass = (text, onclick) => pill(text, onclick, false, { class: "pill glass" });
 const link = (text, onclick) => h("button", { type: "button", class: "link", onclick }, text);
 const cross = (label, onclick) => h("button", { type: "button", class: "icon", "aria-label": label, onclick }, icon(ICONS.cross, 14, { "stroke-width": 2.6 }));
 const time = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -109,9 +127,10 @@ function taskRow(task, key, startOpen) {
     render();
     if (!open) document.querySelector(`[data-task="${key}"]`)?.scrollIntoView({ block: "nearest" });
   };
+  const { from, age } = growth(task);
   const row = h("div", { class: "task", "data-task": key },
     h("button", { type: "button", class: "head", "aria-expanded": String(open), onclick: toggle },
-      flower(54, task.met / task.checks.length),
+      flower(54, task.met / task.checks.length, from, age),
       h("span", {}, h("b", {}, task.name), h("span", { class: "mut" }, task.status)),
       icon(ICONS.down, 18, { class: "turn" })));
   if (!open) return row;
@@ -128,7 +147,7 @@ function taskRow(task, key, startOpen) {
     for (const check of task.checks) {
       body.append(h("div", { class: "check" }, mark(check.met),
         h("div", {}, h("b", {}, check.text), h("div", { class: "mut" }, check.proof)),
-        link(check.met ? "That's wrong" : "Mark done", () => act("flip", { task: task.id, check: check.id }))));
+        glass(check.met ? "That's wrong" : "Mark done", () => act("flip", { task: task.id, check: check.id }))));
     }
     const next = task.checks.find((c) => !c.met);
     body.append(h("div", { class: "mut" }, `Looking in: ${task.where}`),
@@ -141,8 +160,8 @@ function taskRow(task, key, startOpen) {
   return row;
 }
 function removedRow() {
-  return S.removed && h("div", { class: "task edit pad" },
-    h("div", { class: "edit" }, h("span", { class: "mut" }, `Deleted "${S.removed}"`), link("Undo", () => act("restore"))));
+  return S.removed && h("div", { class: "task pad" },
+    h("div", { class: "undo" }, h("span", { class: "mut" }, `Deleted "${S.removed}"`), glass("Undo", () => act("restore"))));
 }
 function draftCard(m) {
   const local = (ui.lines[m.id] ??= { name: m.name, checks: [...m.checks], target: m.options[0].path });
@@ -173,7 +192,7 @@ function suggestionCard(m) {
   if (item.status === "settled") return h("div", { class: "card pad mut" }, "You no longer need this one.");
   if (item.status !== "open") {
     return h("div", { class: "card pad" }, h("div", { class: "draftline" }, item.text),
-      h("div", { class: "row" }, h("span", { class: "mut" }, item.status === "added" ? `Added to ${item.name}` : "You said it's already done"), link("Undo", () => act("undo", { suggestion: id }))));
+      h("div", { class: "undo" }, h("span", { class: "mut" }, item.status === "added" ? `Added to ${item.name}` : "You said it's already done"), glass("Undo", () => act("undo", { suggestion: id }))));
   }
   const text = editing ?? item.text;
   return h("div", { class: "card pad" },
@@ -251,7 +270,7 @@ function build(m) {
     case "draft": return talk(m.text, draftCard(m));
     case "list": return talk(m.text, h("div", { class: "card" }, S.tasks.map((t) => taskRow(t, `${m.id}:${t.id}`)), removedRow()));
     case "task": return talk(m.text, task ? h("div", { class: "card" }, taskRow(task, m.id, m.open)) : S.removed && h("div", { class: "card" }, removedRow()));
-    case "finished": return talk(m.text, h("div", { class: "stack" }, h("div", { class: "flower" }, flower(120)), task && h("div", { class: "card" }, taskRow(task, m.id))));
+    case "finished": return talk(m.text, h("div", { class: "stack" }, fullBloom(task), task && h("div", { class: "card" }, taskRow(task, m.id))));
     case "suggestion": return talk(m.text, suggestionCard(m));
     case "ask": return talk(m.text, m.answer ? h("div", { class: "mut" }, m.answer) : task && h("div", { class: "row" },
       pill("Yes, it's done", () => act("answer", { message: m.id, yes: true }), true), pill("Not yet", () => act("answer", { message: m.id, yes: false }))));
@@ -337,13 +356,17 @@ function theme() {
   $("theme").setAttribute("aria-label", dark ? "Use light theme" : "Use dark theme");
   $("theme").replaceChildren(icon(dark ? ICONS.sun : ICONS.moon, 21, { "stroke-width": 1.8 }));
 }
+function fadeTheme() {
+  // Gradients can't be animated, so the whole old screen fades into the new one.
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return theme();
+  document.startViewTransition(theme).ready.catch(() => {}); // cut short by a second click or a hidden window: the theme still changes
+}
 $("theme").onclick = () => {
   try { localStorage.setItem("karma-theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark"); } catch { /* private mode */ }
-  theme();
+  fadeTheme();
 };
-system.addEventListener("change", theme);
+system.addEventListener("change", fadeTheme);
 theme();
-$("logo").append(flower(30, 1, "currentColor"));
 $("mic").append(icon(ICONS.mic, 20, { "stroke-width": 1.8 }));
 $("send").append(h("span", {}, icon(ICONS.send, 17, { "stroke-width": 2.4 })));
 $("pause").onclick = () => act("pause");

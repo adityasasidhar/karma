@@ -180,4 +180,4 @@ evals/          checks against the real models
 
 ## Credits
 
-Fonts: [Halant](karma/web/fonts/HALANT-LICENSE.txt) and [Hind](karma/web/fonts/HIND-LICENSE.txt) by Indian Type Foundry, under the SIL Open Font License.
+Fonts: [Eczar](karma/web/fonts/ECZAR-LICENSE.txt) by Rosetta and [Hind](karma/web/fonts/HIND-LICENSE.txt) by Indian Type Foundry, both under the SIL Open Font License.
