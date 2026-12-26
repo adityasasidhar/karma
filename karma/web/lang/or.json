@@ -213,7 +213,6 @@
  "It's the only thing open.": "କେବଳ ଏଇଟି ବାକି।",
  "That task is no longer on your list.": "ସେହି କାମ ଆଉ ଆପଣଙ୍କ ତାଲିକାରେ ନାହିଁ।",
  "That check is no longer there.": "ସେହି ଯାଞ୍ଚ ଆଉ ନାହିଁ।",
- "This is everything I sent to Sarvam. Tap one to read it.": "ମୁଁ Sarvamକୁ ପଠାଇଥିବା ସବୁକିଛି ଏଠାରେ। ପଢ଼ିବାକୁ ଗୋଟିଏରେ ଟ୍ୟାପ୍ କରନ୍ତୁ।",
  "Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.": "କ’ଣ କରିବାକୁ ଅଛି କୁହନ୍ତୁ, ତାପରେ କରିଦିଅନ୍ତୁ। ସରିଲେ ମୁଁ ଜାଣିପାରେ, ତାଲିକା ଅପଡେଟ୍ କରିବାକୁ ପଡ଼େନି।",
  "This is where I may look:": "ମୁଁ ଏଠାରେ ଦେଖିପାରେ:",
  "Here's what I saw. If I got one wrong, tell me and I'll keep looking.": "ମୁଁ ଏହା ଦେଖିଲି। ଭୁଲ ଥିଲେ କୁହନ୍ତୁ, ମୁଁ ଦେଖୁଥିବି।",
@@ -583,5 +582,15 @@
  "Password": "ପାସୱାର୍ଡ",
  "Experience": "ଅଭିଜ୍ଞତା",
  "Engineer, Acme": "ଇଞ୍ଜିନିୟର, Acme",
- "Intern, Beta": "ଇଣ୍ଟର୍ନ, Beta"
+ "Intern, Beta": "ଇଣ୍ଟର୍ନ, Beta",
+ "Searching the web": "ୱେବରେ ଖୋଜୁଛି",
+ "Reading a page": "ଗୋଟିଏ ପୃଷ୍ଠା ପଢ଼ୁଛି",
+ "I looked it up but couldn't put an answer together. Try asking again.": "ମୁଁ ଖୋଜିଲି, କିନ୍ତୁ ଉତ୍ତର ତିଆରି କରିପାରିଲି ନାହିଁ। ପୁଣି ପଚାରି ଦେଖନ୍ତୁ।",
+ "I didn't get that. Try saying it another way.": "ମୁଁ ବୁଝିପାରିଲି ନାହିଁ। ଅନ୍ୟ ପ୍ରକାରେ କହି ଦେଖନ୍ତୁ।",
+ "This is everything I sent out. Tap one to read it.": "ମୁଁ ବାହାରକୁ ପଠାଇଥିବା ସବୁକିଛି ଏଠାରେ ଅଛି। ପଢ଼ିବା ପାଇଁ ଗୋଟିଏ ଉପରେ ଟ୍ୟାପ୍ କରନ୍ତୁ।",
+ "DuckDuckGo is turning searches away for now. Try again later.": "DuckDuckGo ବର୍ତ୍ତମାନ ସନ୍ଧାନ ଗ୍ରହଣ କରୁନାହିଁ। ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+ "I only open pages on the public web.": "ମୁଁ କେବଳ ସାର୍ବଜନୀନ ୱେବର ପୃଷ୍ଠା ଖୋଲେ।",
+ "That page returned {status}.": "ସେହି ପୃଷ୍ଠା {status} ଫେରାଇଲା।",
+ "I couldn't reach that page.": "ମୁଁ ସେହି ପୃଷ୍ଠାରେ ପହଞ୍ଚିପାରିଲି ନାହିଁ।",
+ "I can only read web pages and text.": "ମୁଁ କେବଳ ୱେବ ପୃଷ୍ଠା ଓ ଲେଖା ପଢ଼ିପାରେ।"
 }

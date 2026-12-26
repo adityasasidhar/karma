@@ -213,7 +213,6 @@
  "It's the only thing open.": "ഇതു മാത്രമാണ് ബാക്കി.",
  "That task is no longer on your list.": "ആ ജോലി ഇപ്പോൾ പട്ടികയിലില്ല.",
  "That check is no longer there.": "ആ പരിശോധന ഇപ്പോഴില്ല.",
- "This is everything I sent to Sarvam. Tap one to read it.": "ഞാൻ Sarvam-ലേക്ക് അയച്ചതെല്ലാം ഇതാണ്. വായിക്കാൻ ഒന്നിൽ ടാപ്പ് ചെയ്യൂ.",
  "Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.": "എന്താണ് ചെയ്യേണ്ടതെന്ന് പറയൂ, പിന്നെ ചെയ്താൽ മതി. തീർന്നാൽ ഞാൻ അറിയും, പട്ടിക പുതുക്കേണ്ട.",
  "This is where I may look:": "എനിക്ക് നോക്കാവുന്ന ഇടങ്ങൾ:",
  "Here's what I saw. If I got one wrong, tell me and I'll keep looking.": "ഞാൻ കണ്ടത് ഇതാണ്. തെറ്റുണ്ടെങ്കിൽ പറയൂ, ഞാൻ നോക്കിക്കൊണ്ടിരിക്കാം.",
@@ -583,5 +582,15 @@
  "Password": "പാസ്‌വേഡ്",
  "Experience": "പ്രവൃത്തിപരിചയം",
  "Engineer, Acme": "എഞ്ചിനീയർ, Acme",
- "Intern, Beta": "ഇന്റേൺ, Beta"
+ "Intern, Beta": "ഇന്റേൺ, Beta",
+ "Searching the web": "വെബിൽ തിരയുന്നു",
+ "Reading a page": "ഒരു പേജ് വായിക്കുന്നു",
+ "I looked it up but couldn't put an answer together. Try asking again.": "ഞാൻ തിരഞ്ഞു, പക്ഷേ ഉത്തരം തയ്യാറാക്കാനായില്ല. വീണ്ടും ചോദിച്ചുനോക്കൂ.",
+ "I didn't get that. Try saying it another way.": "എനിക്ക് മനസ്സിലായില്ല. മറ്റൊരു രീതിയിൽ പറഞ്ഞുനോക്കൂ.",
+ "This is everything I sent out. Tap one to read it.": "ഞാൻ പുറത്തേക്ക് അയച്ചതെല്ലാം ഇവിടെയുണ്ട്. വായിക്കാൻ ഏതെങ്കിലും ഒന്നിൽ ടാപ്പ് ചെയ്യൂ.",
+ "DuckDuckGo is turning searches away for now. Try again later.": "DuckDuckGo ഇപ്പോൾ തിരയലുകൾ സ്വീകരിക്കുന്നില്ല. പിന്നീട് വീണ്ടും ശ്രമിക്കൂ.",
+ "I only open pages on the public web.": "ഞാൻ പൊതു വെബിലെ പേജുകൾ മാത്രമേ തുറക്കൂ.",
+ "That page returned {status}.": "ആ പേജ് {status} തിരികെ നൽകി.",
+ "I couldn't reach that page.": "എനിക്ക് ആ പേജിൽ എത്താനായില്ല.",
+ "I can only read web pages and text.": "എനിക്ക് വെബ് പേജുകളും ടെക്സ്റ്റും മാത്രമേ വായിക്കാനാകൂ."
 }

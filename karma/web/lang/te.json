@@ -213,7 +213,6 @@
  "It's the only thing open.": "ఇదొక్కటే మిగిలింది.",
  "That task is no longer on your list.": "ఆ పని ఇప్పుడు మీ జాబితాలో లేదు.",
  "That check is no longer there.": "ఆ తనిఖీ ఇప్పుడు లేదు.",
- "This is everything I sent to Sarvam. Tap one to read it.": "నేను Sarvam కు పంపినదంతా ఇదే. చదవడానికి ఒకదాన్ని ట్యాప్ చేయండి.",
  "Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.": "ఏం చేయాలో చెప్పి, చేసేయండి. పూర్తవగానే నాకు తెలుస్తుంది, జాబితా అప్‌డేట్ చేయనక్కరలేదు.",
  "This is where I may look:": "నేను చూడగలిగే చోట్లు:",
  "Here's what I saw. If I got one wrong, tell me and I'll keep looking.": "నేను చూసింది ఇది. ఏదైనా తప్పైతే చెప్పండి, చూస్తూనే ఉంటాను.",
@@ -583,5 +582,15 @@
  "Password": "పాస్‌వర్డ్",
  "Experience": "అనుభవం",
  "Engineer, Acme": "ఇంజినీర్, Acme",
- "Intern, Beta": "ఇంటర్న్, Beta"
+ "Intern, Beta": "ఇంటర్న్, Beta",
+ "Searching the web": "వెబ్‌లో వెతుకుతున్నాను",
+ "Reading a page": "ఒక పేజీ చదువుతున్నాను",
+ "I looked it up but couldn't put an answer together. Try asking again.": "నేను వెతికాను, కానీ సమాధానం తయారు చేయలేకపోయాను. మళ్ళీ అడిగి చూడండి.",
+ "I didn't get that. Try saying it another way.": "నాకు అర్థం కాలేదు. మరోలా చెప్పి చూడండి.",
+ "This is everything I sent out. Tap one to read it.": "నేను బయటకు పంపినవన్నీ ఇక్కడ ఉన్నాయి. చదవడానికి ఏదైనా ఒకదాన్ని నొక్కండి.",
+ "DuckDuckGo is turning searches away for now. Try again later.": "DuckDuckGo ప్రస్తుతం శోధనలను అంగీకరించడం లేదు. తర్వాత మళ్ళీ ప్రయత్నించండి.",
+ "I only open pages on the public web.": "నేను పబ్లిక్ వెబ్‌లోని పేజీలను మాత్రమే తెరుస్తాను.",
+ "That page returned {status}.": "ఆ పేజీ {status} తిరిగి ఇచ్చింది.",
+ "I couldn't reach that page.": "నేను ఆ పేజీని చేరుకోలేకపోయాను.",
+ "I can only read web pages and text.": "నేను వెబ్ పేజీలు, టెక్స్ట్ మాత్రమే చదవగలను."
 }

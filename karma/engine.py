@@ -275,6 +275,7 @@ class Karma:
         self.here = threading.local()
         self.apps = apps.Apps(self)
         self.doing = []  # what Karma is busy with, newest last
+        self.writing = ""  # the reply being written, so the screen can show it as it comes
         self.ahead = Ahead(self)
         from .agent import Typed  # here, because the agent needs this module first
         self.agent = Typed(self)
@@ -286,6 +287,14 @@ class Karma:
             self.version += 1
             self.store.save()
             self.changed.notify_all()
+
+    def typing(self, text):
+        """Show the reply so far. It isn't saved: the whole one is, once it's there."""
+        with self.lock:
+            if text != self.writing:
+                self.writing = text
+                self.version += 1
+                self.changed.notify_all()
 
     @contextlib.contextmanager
     def at_work(self, what):
@@ -437,7 +446,7 @@ class Karma:
             return self.write_down(text, "user")
 
     def hear(self, text):
-        text = text.strip()[:600]
+        text = text.strip()[:8000]
         if not text:
             return
         with self.lock:
@@ -480,7 +489,7 @@ class Karma:
             self.say(t("Nothing yet. Tell me something you need to do."))
 
     def show_sent(self):
-        self.say(t("This is everything I sent to Sarvam. Tap one to read it."), kind="sent")
+        self.say(t("This is everything I sent out. Tap one to read it."), kind="sent")
 
     def show_brief(self):
         with self.at_work(t("Seeing where things stand")):
@@ -1365,7 +1374,7 @@ class Karma:
                 "tasks": tasks, "messages": self.state["messages"][-80:],
                 "suggestions": suggestions, "notify": {"able": notify.able(), "on": self.state["notify"]},
                 "removed": removed["task"]["name"] if removed else "",
-                "doing": self.doing[-1] if self.doing else "", "log": self.state["log"][-40:], "needs": self.ahead.needs(), "first": self.ahead.first(),
+                "doing": self.doing[-1] if self.doing else "", "writing": self.writing, "log": self.state["log"][-40:], "needs": self.ahead.needs(), "first": self.ahead.first(),
                 "noticed": [{"id": n["id"], "text": n["text"], "where": n["where"], "when": day(n["due"]) if n["due"] else "", "late": 0 < n["due"] < time.time()} for n in self.ahead.loose()],
                 "brief": self.state["brief"], "guide": self.guide(),
                 "sent": self.store.sent(),

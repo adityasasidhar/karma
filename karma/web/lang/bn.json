@@ -213,7 +213,6 @@
  "It's the only thing open.": "শুধু এটাই বাকি।",
  "That task is no longer on your list.": "ওই কাজটি আর আপনার তালিকায় নেই।",
  "That check is no longer there.": "ওই শর্তটি আর নেই।",
- "This is everything I sent to Sarvam. Tap one to read it.": "Sarvam-কে যা পাঠিয়েছি সব এখানে। পড়তে যেকোনোটিতে ট্যাপ করুন।",
  "Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.": "কী করতে হবে বলুন, তারপর করে ফেলুন। শেষ হলে আমি টের পাই, তাই তালিকা আপডেট করতে হয় না।",
  "This is where I may look:": "আমি এখানে দেখতে পারি:",
  "Here's what I saw. If I got one wrong, tell me and I'll keep looking.": "আমি যা দেখেছি তা এই। কোনোটা ভুল হলে বলুন, আমি দেখতে থাকব।",
@@ -583,5 +582,15 @@
  "Password": "পাসওয়ার্ড",
  "Experience": "অভিজ্ঞতা",
  "Engineer, Acme": "ইঞ্জিনিয়ার, Acme",
- "Intern, Beta": "ইন্টার্ন, Beta"
+ "Intern, Beta": "ইন্টার্ন, Beta",
+ "Searching the web": "ওয়েবে খুঁজছি",
+ "Reading a page": "একটি পাতা পড়ছি",
+ "I looked it up but couldn't put an answer together. Try asking again.": "আমি খুঁজেছি, কিন্তু উত্তর তৈরি করতে পারিনি। আবার জিজ্ঞেস করে দেখুন।",
+ "I didn't get that. Try saying it another way.": "আমি বুঝতে পারিনি। অন্যভাবে বলে দেখুন।",
+ "This is everything I sent out. Tap one to read it.": "আমি বাইরে যা কিছু পাঠিয়েছি, সব এখানে আছে। পড়তে কোনো একটিতে ট্যাপ করুন।",
+ "DuckDuckGo is turning searches away for now. Try again later.": "DuckDuckGo এখন সার্চ নিচ্ছে না। পরে আবার চেষ্টা করুন।",
+ "I only open pages on the public web.": "আমি শুধু পাবলিক ওয়েবের পাতা খুলি।",
+ "That page returned {status}.": "ওই পাতা {status} ফেরত দিয়েছে।",
+ "I couldn't reach that page.": "আমি ওই পাতায় পৌঁছাতে পারিনি।",
+ "I can only read web pages and text.": "আমি শুধু ওয়েব পাতা আর টেক্সট পড়তে পারি।"
 }

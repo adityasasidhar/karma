@@ -35,6 +35,7 @@ Keeping a to-do list is a chore of its own. You finish something, forget to tick
 - **It shows its proof.** Every tick names the file, commit, email or assignment, the time and, where it can, the line that did it.
 - **It helps with the last bit.** When some of a task is done, it drafts the next missing piece, and writes it only when you tap Add or clearly say yes.
 - **It speaks first.** A short brief each day, a reminder before something is due, and loose ends it found in your own notes.
+- **You can ask it anything.** Questions, writing, code or plans. It searches the web when it needs to, and shows where the facts came from.
 - **You can just talk.** Tap the wave for a spoken conversation, and cut in whenever you like.
 - **You stay in charge.** Overrule any tick, and Karma asks before it ticks that check again.
 
@@ -144,12 +145,14 @@ All of this is worked out on your laptop, without a model. Nothing is sent to Sa
 | "What's new?" or "Good morning" | A brief, right now |
 | "What have you done today?" | What Karma ticked, asked and drafted |
 | "Any loose ends?" | What's still open in your notes and email |
-| "What have you sent?" | The latest requests to Sarvam |
+| "What have you sent?" | The latest requests to Sarvam and the web |
 | "Add a folder" | The folders it may look in |
 | "Connect Gmail" or "Plugins" | How to connect an app |
 | "What's due?" | Assignments, quizzes, issues and reviews that wait for you |
 
 You can also tap the mic and say a task in an Indian language.
+
+**Anything else** goes to the chat agent, which answers in full, with lists and code where they help. For things that change or that it isn't sure of, it searches DuckDuckGo, with no key, reads the pages it needs and puts the links under its answer. It can't change your list in a reply where it read the web, except to plan or draft something that waits for your OK.
 
 ### Live mode
 
@@ -203,8 +206,8 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 | Sarvam model | What it does here |
 |---|---|
 | **Prism** | Decides whether a change proves a check is met, and whether a spoken yes was really a yes |
-| **Sarvam 105B** | Writes the checks and drafts what's missing |
-| **Sarvam 105B Conversations** | Holds the conversation, typed or spoken, and picks what to do |
+| **Sarvam 105B** | Writes the checks, drafts what's missing, and holds the typed chat |
+| **Sarvam 105B Conversations** | Holds the spoken conversation in live mode, and picks what to do |
 | **Saaras v4** | Turns speech into a task in English, and into words as you speak in live mode |
 | **Bulbul v4 Flash** | Is Karma's voice in live mode |
 
@@ -213,12 +216,17 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 **Sent to Sarvam:**
 
 - Your messages and voice notes.
-- When you type something that isn't a fixed command, it goes to the chat agent with the last 20 messages of the chat, your list with its proof, what's due in your apps and the names of your folders, so it can answer and act on your tasks.
+- When you type something that isn't a fixed command, it goes to the chat agent with the last 40 messages of the chat, your list with its proof, what's due in your apps and the names of your folders, so it can answer and act on your tasks.
 - The text files that change in the folders you picked, while a task is watching them: what changed, and the file as it is now, so Prism can tell whether anything is missing. A long file is cut to about 8,000 characters: lines that mention the task, headings and what's around each change. Files that seem to have nothing to do with the task are cut to 300 characters when others do. Files that don't change are never sent.
 - New commit messages.
 - For a draft, the task, the check, the file's headings and the lines you added.
 - What you did in a connected app, such as *Merged pull request #12*, when a task may need it. For Gmail that's who you wrote to, the subject, the names of attachments and your first 300 characters. For a Google or Notion document it's the title and part of its text. If a task looks anywhere, emails, documents and Todoist tasks are only sent when they share a word with it.
 - In live mode, everything the microphone picks up while it's on, the conversation, your list with its proof, what's due in your apps, the names of your folders, and the words Karma says out loud. With the mic off, no sound leaves the page.
+
+**Sent to the web,** when the chat looks something up:
+
+- The search words go to DuckDuckGo. The chat model writes them, and is told not to put anything private in them unless you asked.
+- Reading a page sends that site a request for its address. Karma only opens addresses that a search turned up or that you typed, and never ones on your laptop or local network.
 
 **Looked at only on your laptop:** your notes and sent email, when Karma searches them for loose ends. One goes to Sarvam only when you tap **Add**, as if you had typed it.
 
@@ -226,7 +234,7 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 
 **Blanked out:** keys and passwords that Karma recognises. No filter catches everything, so **don't pick folders full of secrets**.
 
-**Stays with you:** tasks, file snapshots, your API key and the keys to connected apps live in `~/.local/share/karma`. Your Moodle password is swapped for a key and not kept. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism, Sarvam 105B and Karma's voice is there word for word, with each live conversation as one entry. Voice notes and live mode's sound are listed, but Karma doesn't keep recordings.
+**Stays with you:** tasks, file snapshots, your API key and the keys to connected apps live in `~/.local/share/karma`. Your Moodle password is swapped for a key and not kept. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism, Sarvam 105B, Karma's voice, DuckDuckGo and the pages it read is there word for word, with each live conversation as one entry. Voice notes and live mode's sound are listed, but Karma doesn't keep recordings.
 
 **Good to know:** a Gmail app password and `gh`'s sign-in could do more than read, though Karma doesn't. Disconnecting deletes Karma's copy of a key. To cancel the key itself, remove it in that app's settings. A calendar's secret address lets anyone who has it read the calendar.
 
@@ -265,6 +273,7 @@ karma/
   google.py     Google Classroom and Drive, and signing in to them
   judge.py      redaction, diffs and the Prism request
   sarvam.py     the calls to Sarvam
+  search.py     web search and reading pages
   agent.py      the chat agent: what Karma knows, and the tools it can use
   live.py       live mode: who speaks when
   ws.py         WebSockets, for live mode's sound
@@ -285,6 +294,9 @@ evals/          checks against the real models
 - It can write in `.md`, `.markdown`, `.txt`, `.tex` and `.rst` files.
 - Without GitHub connected it sees local commits, not pull requests or test results.
 - Karma looks at Gmail and GitHub about once a minute and at Moodle every five, so a tick can take that long. While no task needs an app, it looks there every half hour.
+- Web search reads DuckDuckGo's lightweight results page, which isn't an official API. It could change, or turn searches away, and then Karma says so.
+- Pages that need JavaScript or a sign-in mostly can't be read, and only the first 8,000 characters of a page are used.
+- Replies in the typed chat use more Sarvam credits than short ones did: they are longer, and the model thinks before answering.
 - The translations were written by an AI and have not been checked by native speakers.
 - In the ten Indian languages, the questions under [Things you can ask](#things-you-can-ask) and due dates are recognised from a fixed list of wordings. A question put another way goes to Sarvam, and a date put another way is missed. "कल" and its like are read as tomorrow.
 - Promises in your email and notes are only recognised in English.

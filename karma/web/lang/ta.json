@@ -213,7 +213,6 @@
  "It's the only thing open.": "இது ஒன்றுதான் நிலுவையில் உள்ளது.",
  "That task is no longer on your list.": "அந்தப் பணி இப்போது பட்டியலில் இல்லை.",
  "That check is no longer there.": "அந்தச் சரிபார்ப்பு இப்போது இல்லை.",
- "This is everything I sent to Sarvam. Tap one to read it.": "Sarvam க்கு அனுப்பிய அனைத்தும் இங்கே. படிக்க ஒன்றைத் தட்டுங்கள்.",
  "Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.": "என்ன செய்ய வேண்டும் என்று சொல்லிவிட்டுச் செய்யுங்கள். முடிந்ததும் எனக்குத் தெரியும், பட்டியலைப் புதுப்பிக்க வேண்டாம்.",
  "This is where I may look:": "நான் பார்க்கக்கூடிய இடங்கள்:",
  "Here's what I saw. If I got one wrong, tell me and I'll keep looking.": "நான் கண்டது இது. ஏதேனும் தவறென்றால் சொல்லுங்கள், தொடர்ந்து பார்க்கிறேன்.",
@@ -583,5 +582,15 @@
  "Password": "கடவுச்சொல்",
  "Experience": "அனுபவம்",
  "Engineer, Acme": "பொறியாளர், Acme",
- "Intern, Beta": "பயிற்சியாளர், Beta"
+ "Intern, Beta": "பயிற்சியாளர், Beta",
+ "Searching the web": "இணையத்தில் தேடுகிறேன்",
+ "Reading a page": "ஒரு பக்கத்தைப் படிக்கிறேன்",
+ "I looked it up but couldn't put an answer together. Try asking again.": "தேடிப் பார்த்தேன், ஆனால் பதிலை உருவாக்க முடியவில்லை. மீண்டும் கேட்டுப் பாருங்கள்.",
+ "I didn't get that. Try saying it another way.": "எனக்குப் புரியவில்லை. வேறு விதமாகச் சொல்லிப் பாருங்கள்.",
+ "This is everything I sent out. Tap one to read it.": "நான் வெளியே அனுப்பிய அனைத்தும் இங்கே உள்ளன. படிக்க ஏதேனும் ஒன்றைத் தட்டுங்கள்.",
+ "DuckDuckGo is turning searches away for now. Try again later.": "DuckDuckGo இப்போது தேடல்களை ஏற்கவில்லை. பிறகு மீண்டும் முயற்சி செய்யுங்கள்.",
+ "I only open pages on the public web.": "பொது இணையத்தில் உள்ள பக்கங்களை மட்டுமே திறப்பேன்.",
+ "That page returned {status}.": "அந்தப் பக்கம் {status} என்று பதிலளித்தது.",
+ "I couldn't reach that page.": "அந்தப் பக்கத்தை அடைய முடியவில்லை.",
+ "I can only read web pages and text.": "இணையப் பக்கங்களையும் உரையையும் மட்டுமே படிக்க முடியும்."
 }

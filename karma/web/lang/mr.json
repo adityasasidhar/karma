@@ -213,7 +213,6 @@
  "It's the only thing open.": "एवढंच एक बाकी आहे.",
  "That task is no longer on your list.": "ते काम आता तुमच्या यादीत नाही.",
  "That check is no longer there.": "ती तपासणी आता नाही.",
- "This is everything I sent to Sarvam. Tap one to read it.": "मी Sarvam ला पाठवलेलं सगळं हे आहे. वाचण्यासाठी एखाद्यावर टॅप करा.",
  "Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.": "काय करायचं ते सांगा, मग करून टाका. पूर्ण झालं की मला कळतं, म्हणून यादी अपडेट करावी लागत नाही.",
  "This is where I may look:": "मी इथे पाहू शकतो:",
  "Here's what I saw. If I got one wrong, tell me and I'll keep looking.": "मी हे पाहिलं. काही चुकलं असेल तर सांगा, मी पाहत राहीन.",
@@ -583,5 +582,15 @@
  "Password": "पासवर्ड",
  "Experience": "अनुभव",
  "Engineer, Acme": "इंजिनिअर, Acme",
- "Intern, Beta": "इंटर्न, Beta"
+ "Intern, Beta": "इंटर्न, Beta",
+ "Searching the web": "वेबवर शोधतोय",
+ "Reading a page": "एक पान वाचतोय",
+ "I looked it up but couldn't put an answer together. Try asking again.": "मी शोधलं, पण उत्तर तयार करता आलं नाही. पुन्हा विचारून पाहा.",
+ "I didn't get that. Try saying it another way.": "मला समजलं नाही. वेगळ्या पद्धतीने सांगून पाहा.",
+ "This is everything I sent out. Tap one to read it.": "मी बाहेर पाठवलेलं सगळं इथे आहे. वाचण्यासाठी एखाद्यावर टॅप करा.",
+ "DuckDuckGo is turning searches away for now. Try again later.": "DuckDuckGo सध्या शोध स्वीकारत नाही. नंतर पुन्हा प्रयत्न करा.",
+ "I only open pages on the public web.": "मी फक्त सार्वजनिक वेबवरची पानं उघडतो.",
+ "That page returned {status}.": "त्या पानाने {status} परत केलं.",
+ "I couldn't reach that page.": "मला त्या पानापर्यंत पोहोचता आलं नाही.",
+ "I can only read web pages and text.": "मी फक्त वेब पानं आणि मजकूर वाचू शकतो."
 }

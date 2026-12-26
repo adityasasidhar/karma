@@ -213,7 +213,6 @@
  "It's the only thing open.": "ಇದೊಂದೇ ಬಾಕಿ ಇದೆ.",
  "That task is no longer on your list.": "ಆ ಕೆಲಸ ಈಗ ನಿಮ್ಮ ಪಟ್ಟಿಯಲ್ಲಿಲ್ಲ.",
  "That check is no longer there.": "ಆ ಪರಿಶೀಲನೆ ಈಗ ಇಲ್ಲ.",
- "This is everything I sent to Sarvam. Tap one to read it.": "ನಾನು Sarvam ಗೆ ಕಳುಹಿಸಿದ್ದೆಲ್ಲ ಇಲ್ಲಿದೆ. ಓದಲು ಒಂದನ್ನು ಟ್ಯಾಪ್ ಮಾಡಿ.",
  "Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.": "ಏನು ಮಾಡಬೇಕೆಂದು ಹೇಳಿ, ನಂತರ ಮಾಡಿಬಿಡಿ. ಮುಗಿದಾಗ ನನಗೆ ತಿಳಿಯುತ್ತದೆ, ಪಟ್ಟಿ ನವೀಕರಿಸಬೇಕಿಲ್ಲ.",
  "This is where I may look:": "ನಾನು ನೋಡಬಹುದಾದ ಕಡೆ:",
  "Here's what I saw. If I got one wrong, tell me and I'll keep looking.": "ನಾನು ಕಂಡದ್ದು ಇದು. ತಪ್ಪಿದ್ದರೆ ಹೇಳಿ, ನೋಡುತ್ತಲೇ ಇರುತ್ತೇನೆ.",
@@ -583,5 +582,15 @@
  "Password": "ಪಾಸ್‌ವರ್ಡ್",
  "Experience": "ಅನುಭವ",
  "Engineer, Acme": "ಇಂಜಿನಿಯರ್, Acme",
- "Intern, Beta": "ಇಂಟರ್ನ್, Beta"
+ "Intern, Beta": "ಇಂಟರ್ನ್, Beta",
+ "Searching the web": "ವೆಬ್‌ನಲ್ಲಿ ಹುಡುಕುತ್ತಿದ್ದೇನೆ",
+ "Reading a page": "ಒಂದು ಪುಟ ಓದುತ್ತಿದ್ದೇನೆ",
+ "I looked it up but couldn't put an answer together. Try asking again.": "ನಾನು ಹುಡುಕಿದೆ, ಆದರೆ ಉತ್ತರ ರೂಪಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಕೇಳಿ ನೋಡಿ.",
+ "I didn't get that. Try saying it another way.": "ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ಬೇರೆ ರೀತಿಯಲ್ಲಿ ಹೇಳಿ ನೋಡಿ.",
+ "This is everything I sent out. Tap one to read it.": "ನಾನು ಹೊರಗೆ ಕಳುಹಿಸಿದ ಎಲ್ಲವೂ ಇಲ್ಲಿದೆ. ಓದಲು ಯಾವುದಾದರೂ ಒಂದನ್ನು ಟ್ಯಾಪ್ ಮಾಡಿ.",
+ "DuckDuckGo is turning searches away for now. Try again later.": "DuckDuckGo ಸದ್ಯಕ್ಕೆ ಹುಡುಕಾಟಗಳನ್ನು ಸ್ವೀಕರಿಸುತ್ತಿಲ್ಲ. ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+ "I only open pages on the public web.": "ನಾನು ಸಾರ್ವಜನಿಕ ವೆಬ್‌ನ ಪುಟಗಳನ್ನು ಮಾತ್ರ ತೆರೆಯುತ್ತೇನೆ.",
+ "That page returned {status}.": "ಆ ಪುಟ {status} ಹಿಂತಿರುಗಿಸಿದೆ.",
+ "I couldn't reach that page.": "ನನಗೆ ಆ ಪುಟ ತಲುಪಲಾಗಲಿಲ್ಲ.",
+ "I can only read web pages and text.": "ನಾನು ವೆಬ್ ಪುಟಗಳು ಮತ್ತು ಪಠ್ಯವನ್ನು ಮಾತ್ರ ಓದಬಲ್ಲೆ."
 }

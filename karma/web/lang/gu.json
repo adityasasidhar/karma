@@ -213,7 +213,6 @@
  "It's the only thing open.": "ફક્ત આ એક જ બાકી છે.",
  "That task is no longer on your list.": "તે કામ હવે તમારી યાદીમાં નથી.",
  "That check is no longer there.": "તે ચેક હવે નથી.",
- "This is everything I sent to Sarvam. Tap one to read it.": "મેં Sarvam ને મોકલ્યું તે બધું આ છે. વાંચવા કોઈ એક પર ટેપ કરો.",
  "Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.": "શું કરવું છે તે કહો, પછી કરી નાખો. પૂરું થાય એટલે મને ખબર પડે છે, તેથી યાદી અપડેટ કરવી પડતી નથી.",
  "This is where I may look:": "હું અહીં જોઈ શકું છું:",
  "Here's what I saw. If I got one wrong, tell me and I'll keep looking.": "મેં આ જોયું. કંઈ ખોટું હોય તો કહો, હું જોતો રહીશ.",
@@ -583,5 +582,15 @@
  "Password": "પાસવર્ડ",
  "Experience": "અનુભવ",
  "Engineer, Acme": "એન્જિનિયર, Acme",
- "Intern, Beta": "ઇન્ટર્ન, Beta"
+ "Intern, Beta": "ઇન્ટર્ન, Beta",
+ "Searching the web": "વેબ પર શોધું છું",
+ "Reading a page": "એક પેજ વાંચું છું",
+ "I looked it up but couldn't put an answer together. Try asking again.": "મેં શોધ્યું, પણ જવાબ બનાવી ન શક્યો. ફરી પૂછી જુઓ.",
+ "I didn't get that. Try saying it another way.": "મને સમજાયું નહીં. બીજી રીતે કહી જુઓ.",
+ "This is everything I sent out. Tap one to read it.": "મેં બહાર મોકલેલું બધું અહીં છે. વાંચવા માટે કોઈ એક પર ટૅપ કરો.",
+ "DuckDuckGo is turning searches away for now. Try again later.": "DuckDuckGo હાલ શોધ સ્વીકારતું નથી. પછી ફરી પ્રયાસ કરો.",
+ "I only open pages on the public web.": "હું ફક્ત જાહેર વેબનાં પેજ ખોલું છું.",
+ "That page returned {status}.": "તે પેજે {status} પાછું આપ્યું.",
+ "I couldn't reach that page.": "હું તે પેજ સુધી પહોંચી ન શક્યો.",
+ "I can only read web pages and text.": "હું ફક્ત વેબ પેજ અને ટેક્સ્ટ વાંચી શકું છું."
 }

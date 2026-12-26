@@ -139,8 +139,10 @@ class Chat:
 
     MODEL = "sarvam-105b-conversations"
 
-    def __init__(self):
+    def __init__(self, model=MODEL, timeout=20, **options):
         self.link = None
+        self.model, self.timeout = model, timeout
+        self.options = {"max_tokens": 400, "temperature": 0.5, **options}
 
     def _ask(self, body):
         if not has_key():
@@ -151,7 +153,7 @@ class Chat:
                 if self.link is None:
                     base = urlsplit(BASE)
                     kind = http.client.HTTPSConnection if base.scheme == "https" else http.client.HTTPConnection
-                    self.link = kind(base.netloc, timeout=20)
+                    self.link = kind(base.netloc, timeout=self.timeout)
                 link = self.link
                 link.request("POST", "/v2/chat/completions", body, headers)
                 return link.getresponse()
@@ -163,7 +165,7 @@ class Chat:
 
     def stream(self, messages, tools=None):
         """Yields ("text", words) as they come, then ("calls", tool calls) if it wants something done."""
-        body = {"model": self.MODEL, "messages": messages, "stream": True, "max_tokens": 400, "temperature": 0.5}
+        body = {"model": self.model, "messages": messages, "stream": True, **self.options}
         if tools:
             body["tools"] = tools
         body = json.dumps(body).encode()

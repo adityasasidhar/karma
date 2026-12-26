@@ -602,6 +602,33 @@ const keyAsk = (text) => talk(S.rejected ? t("Paste another API key to keep goin
 
 /* ---------- the thread ---------- */
 
+/** The little Markdown a reply uses, built as elements so that nothing in it can run. Addresses stay plain text. */
+function rich(text) {
+  const inline = (line) => line.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((part) =>
+    part.startsWith("`") && part.length > 2 ? h("code", {}, part.slice(1, -1)) : part.startsWith("**") && part.length > 4 ? h("b", {}, part.slice(2, -2)) : part);
+  const out = [];
+  let list = null, para = null, code = null;
+  for (const line of text.split("\n")) {
+    if (/^\s*```/.test(line)) { code = code ? null : h("code"); if (code) out.push(h("pre", {}, code)); list = para = null; continue; }
+    if (code) { code.append(`${line}\n`); continue; }
+    const item = line.match(/^\s*(?:([-*•])|\d+[.)])\s+(.*)/), head = line.match(/^\s*#{1,6}\s+(.*)/);
+    if (item) {
+      const tag = item[1] ? "UL" : "OL";
+      if (list?.tagName !== tag) out.push((list = h(tag.toLowerCase(), tag === "OL" ? { start: parseInt(line, 10) } : {})));
+      list.append(h("li", {}, inline(item[2])));
+      para = null;
+    } else if (head) { out.push(h("h3", {}, inline(head[1]))); list = para = null; }
+    else if (!line.trim()) list = para = null;
+    else {
+      if (para) para.append(h("br")); else out.push((para = h("p")));
+      para.append(...inline(line).filter(Boolean));
+      list = null;
+    }
+  }
+  return h("div", { class: "md" }, out);
+}
+const reply = (m) => h("div", { class: "karma stack" }, rich(m.text),
+  m.sources && h("div", { class: "row" }, m.sources.map((s) => h("a", { class: "pill glass source", href: s.url, target: "_blank", rel: "noreferrer noopener", title: s.url }, new URL(s.url).hostname.replace(/^www\./, "")))));
 const talk = (text, card, error) => h("div", { class: `karma stack${error ? " error" : ""}` }, text && h("p", {}, text), card);
 /** Why the microphone didn't start, and which button to press again once that's sorted out. */
 export const micTrouble = (error, again) => error.name === "NotFoundError"
@@ -623,6 +650,7 @@ const reasons = (m) => m.advice && h("div", { class: "mut" }, `${m.advice} ${m.s
 const answers = (m) => h("div", { class: "row" }, pill(t("Yes, it's done"), () => act("answer", { message: m.id, yes: true }), m.lean !== ""), pill(t("Not yet"), () => act("answer", { message: m.id, yes: false })));
 export function build(m) {
   if (m.role === "user") return h("div", { class: "me" }, h("span", {}, m.text));
+  if (m.rich) return reply(m);
   const task = m.task && S.tasks.find((t) => t.id === m.task);
   switch (m.kind) {
     case "draft": return talk(m.text, draftCard(m));
@@ -990,7 +1018,8 @@ function render(force = false) {
   for (const m of S.messages) rows.push([m.id, JSON.stringify(depends(m)), () => build(m)]);
   if (S.started && !S.key && S.local) rows.push(["key", `key${S.rejected}`, () => keyAsk(t("I need your Sarvam API key to keep going."))]);
   if (!roomy.matches && !S.needs.length && ["work", "tick"].includes(S.guide)) rows.push(["guide", JSON.stringify([S.guide, S.tasks[0]?.id, S.brief]), () => h("div", {}, guide())]);
-  if (S.busy) rows.push(["busy", `busy${S.doing}`, () => h("div", { class: "note working" }, S.doing || t("Thinking"))]);
+  if (S.writing) rows.push(["writing", `writing${S.writing.length}`, () => reply({ text: S.writing })]);
+  else if (S.busy) rows.push(["busy", `busy${S.doing}`, () => h("div", { class: "note working" }, S.doing || t("Thinking"))]);
   waiting().forEach((text, i) => rows.push([`q${i}`, text, () => h("div", { class: "me" }, h("span", {}, text))]));
   if (offline && waiting().length) rows.push(["qn", "qn", () => h("div", { class: "note" }, t("I'll add this when your laptop is back."))]);
   if (ui.notice && !panel.open && !settingUp()) rows.push(["notice", JSON.stringify(ui.notice), () => ui.notice.again ? h("div", { class: "karma" }, micCard(ui.notice)) : talk(ui.notice, null, true)]);

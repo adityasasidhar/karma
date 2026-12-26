@@ -50,6 +50,14 @@ h1 { margin: 0; font: 600 24px/1 Eczar, serif; padding-top: 3px; }
 .karma { font-size: 18px; }
 .karma p { margin: 0; max-width: 33ch; overflow-wrap: anywhere; }
 .karma.error p { color: var(--mut); }
+.md { display: flex; flex-direction: column; gap: 10px; font-size: 17px; overflow-wrap: anywhere; }
+.karma .md p { max-width: 62ch; }
+.md h3 { margin: 4px 0 0; font-size: 18px; }
+.md ul, .md ol { margin: 0; padding-left: 22px; }
+.md pre { margin: 0; max-height: 420px; }
+.md :not(pre) > code { padding: 1px 5px; border-radius: 6px; background: var(--box); font-size: .9em; }
+.me span { white-space: pre-wrap; }
+.source { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
 .me { display: flex; justify-content: flex-end; }
 .me span { max-width: 82%; padding: 11px 18px 8px; border-radius: 22px; background: var(--me); overflow-wrap: anywhere; }
 .note { text-align: center; font-size: 15px; color: var(--mut); }

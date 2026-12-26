@@ -213,7 +213,6 @@
  "It's the only thing open.": "ਬੱਸ ਇਹੀ ਇੱਕ ਬਾਕੀ ਹੈ।",
  "That task is no longer on your list.": "ਉਹ ਕੰਮ ਹੁਣ ਤੁਹਾਡੀ ਸੂਚੀ ਵਿੱਚ ਨਹੀਂ।",
  "That check is no longer there.": "ਉਹ ਜਾਂਚ ਹੁਣ ਨਹੀਂ ਹੈ।",
- "This is everything I sent to Sarvam. Tap one to read it.": "ਮੈਂ Sarvam ਨੂੰ ਜੋ ਭੇਜਿਆ, ਸਭ ਇਹ ਹੈ। ਪੜ੍ਹਨ ਲਈ ਕਿਸੇ 'ਤੇ ਟੈਪ ਕਰੋ।",
  "Tell me what you need to get done, then just do it. I notice when it's finished, so you never have to update a list.": "ਦੱਸੋ ਕੀ ਕਰਨਾ ਹੈ, ਫਿਰ ਬੱਸ ਕਰ ਦਿਓ। ਪੂਰਾ ਹੋਣ 'ਤੇ ਮੈਨੂੰ ਪਤਾ ਲੱਗ ਜਾਂਦਾ ਹੈ, ਸੂਚੀ ਅੱਪਡੇਟ ਨਹੀਂ ਕਰਨੀ ਪੈਂਦੀ।",
  "This is where I may look:": "ਮੈਂ ਇੱਥੇ ਦੇਖ ਸਕਦਾ ਹਾਂ:",
  "Here's what I saw. If I got one wrong, tell me and I'll keep looking.": "ਮੈਂ ਇਹ ਦੇਖਿਆ। ਕੁਝ ਗ਼ਲਤ ਹੋਵੇ ਤਾਂ ਦੱਸੋ, ਮੈਂ ਦੇਖਦਾ ਰਹਾਂਗਾ।",
@@ -583,5 +582,15 @@
  "Password": "ਪਾਸਵਰਡ",
  "Experience": "ਤਜਰਬਾ",
  "Engineer, Acme": "ਇੰਜੀਨੀਅਰ, Acme",
- "Intern, Beta": "ਇੰਟਰਨ, Beta"
+ "Intern, Beta": "ਇੰਟਰਨ, Beta",
+ "Searching the web": "ਵੈੱਬ 'ਤੇ ਖੋਜ ਰਿਹਾ ਹਾਂ",
+ "Reading a page": "ਇੱਕ ਪੰਨਾ ਪੜ੍ਹ ਰਿਹਾ ਹਾਂ",
+ "I looked it up but couldn't put an answer together. Try asking again.": "ਮੈਂ ਖੋਜਿਆ, ਪਰ ਜਵਾਬ ਨਹੀਂ ਬਣਾ ਸਕਿਆ। ਦੁਬਾਰਾ ਪੁੱਛ ਕੇ ਦੇਖੋ।",
+ "I didn't get that. Try saying it another way.": "ਮੈਨੂੰ ਸਮਝ ਨਹੀਂ ਆਇਆ। ਕਿਸੇ ਹੋਰ ਤਰੀਕੇ ਨਾਲ ਕਹਿ ਕੇ ਦੇਖੋ।",
+ "This is everything I sent out. Tap one to read it.": "ਮੈਂ ਜੋ ਵੀ ਬਾਹਰ ਭੇਜਿਆ, ਸਭ ਇੱਥੇ ਹੈ। ਪੜ੍ਹਨ ਲਈ ਕਿਸੇ ਇੱਕ 'ਤੇ ਟੈਪ ਕਰੋ।",
+ "DuckDuckGo is turning searches away for now. Try again later.": "DuckDuckGo ਹਾਲੇ ਖੋਜਾਂ ਸਵੀਕਾਰ ਨਹੀਂ ਕਰ ਰਿਹਾ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+ "I only open pages on the public web.": "ਮੈਂ ਸਿਰਫ਼ ਜਨਤਕ ਵੈੱਬ ਦੇ ਪੰਨੇ ਖੋਲ੍ਹਦਾ ਹਾਂ।",
+ "That page returned {status}.": "ਉਸ ਪੰਨੇ ਨੇ {status} ਵਾਪਸ ਕੀਤਾ।",
+ "I couldn't reach that page.": "ਮੈਂ ਉਸ ਪੰਨੇ ਤੱਕ ਨਹੀਂ ਪਹੁੰਚ ਸਕਿਆ।",
+ "I can only read web pages and text.": "ਮੈਂ ਸਿਰਫ਼ ਵੈੱਬ ਪੰਨੇ ਅਤੇ ਟੈਕਸਟ ਪੜ੍ਹ ਸਕਦਾ ਹਾਂ।"
 }
