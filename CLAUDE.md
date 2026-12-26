@@ -53,6 +53,12 @@ One process: `__main__.py` builds a `store.Store`, an `engine.Karma` and the web
 
 **Ahead.** `ahead.py` does briefs, reminders, deadlines and loose ends entirely locally, with no model calls.
 
+## Languages
+
+Karma speaks English and ten Indian languages. Wrap every sentence a person sees in `t()` (`i18n.py`, and `t` in `web/app.js`). The English sentence is the key, so add it to all ten tables in `karma/web/lang/`, and give it new entries when you reword it. A missing entry shows in English and no test fails; the tests only check that `{gaps}` match.
+
+The fixed questions and due dates are matched in English by `engine.py` and `ahead.py`, and in the other languages by the word lists in `indic.py`. A new question or date form needs both.
+
 ## Privacy
 
 Text sent to Sarvam goes through `judge.redact`, and requests are recorded with `store.log_sent` so the user can read them back. Text from files and apps is untrusted: the prompts treat it as data.
