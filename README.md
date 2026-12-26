@@ -36,6 +36,7 @@ Keeping a to-do list is a chore of its own. You finish something, forget to tick
 - **It helps with the last bit.** When some of a task is done, it drafts the next missing piece, and writes it only when you tap Add or clearly say yes.
 - **It speaks first.** A short brief each day, a reminder before something is due, and loose ends it found in your own notes.
 - **You can ask it anything.** Questions, writing, code or plans. It searches the web when it needs to, and shows where the facts came from.
+- **It remembers you.** It notes lasting things you tell it, says so each time, and lets you forget any of them.
 - **You can just talk.** Tap the wave for a spoken conversation, and cut in whenever you like.
 - **You stay in charge.** Overrule any tick, and Karma asks before it ticks that check again.
 
@@ -154,6 +155,8 @@ You can also tap the mic and say a task in an Indian language.
 
 **Anything else** goes to the chat agent, which answers in full, with lists and code where they help. For things that change or that it isn't sure of, it searches DuckDuckGo, with no key, reads the pages it needs and puts the links under its answer. It can't change your list in a reply where it read the web, except to plan or draft something that waits for your OK.
 
+**Memory.** When you say something that will still matter later, such as what you study or how you like answers, the chat keeps a one-line note and tells you, with a cross to forget it. You can also ask it to remember or forget something, and see every note under **Memory** in the menu. It holds up to 50.
+
 ### Live mode
 
 <img src="docs/live.png" width="250" align="right" alt="Live mode: Karma showing the list it was asked for, with a task open below">
@@ -223,6 +226,8 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 - What you did in a connected app, such as *Merged pull request #12*, when a task may need it. For Gmail that's who you wrote to, the subject, the names of attachments and your first 300 characters. For a Google or Notion document it's the title and part of its text. If a task looks anywhere, emails, documents and Todoist tasks are only sent when they share a word with it.
 - In live mode, everything the microphone picks up while it's on, the conversation, your list with its proof, what's due in your apps, the names of your folders, and the words Karma says out loud. With the mic off, no sound leaves the page.
 
+What Karma remembers about you goes along with each chat message and live conversation.
+
 **Sent to the web,** when the chat looks something up:
 
 - The search words go to DuckDuckGo. The chat model writes them, and is told not to put anything private in them unless you asked.
@@ -234,7 +239,7 @@ To try Moodle without a college account, use its [public demo](https://school.mo
 
 **Blanked out:** keys and passwords that Karma recognises. No filter catches everything, so **don't pick folders full of secrets**.
 
-**Stays with you:** tasks, file snapshots, your API key and the keys to connected apps live in `~/.local/share/karma`. Your Moodle password is swapped for a key and not kept. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism, Sarvam 105B, Karma's voice, DuckDuckGo and the pages it read is there word for word, with each live conversation as one entry. Voice notes and live mode's sound are listed, but Karma doesn't keep recordings.
+**Stays with you:** tasks, what it remembers about you, file snapshots, your API key and the keys to connected apps live in `~/.local/share/karma`. Your Moodle password is swapped for a key and not kept. Ask *"what have you sent?"* to read the latest 30 requests: what went to Prism, Sarvam 105B, Karma's voice, DuckDuckGo and the pages it read is there word for word, with each live conversation as one entry. Voice notes and live mode's sound are listed, but Karma doesn't keep recordings.
 
 **Good to know:** a Gmail app password and `gh`'s sign-in could do more than read, though Karma doesn't. Disconnecting deletes Karma's copy of a key. To cancel the key itself, remove it in that app's settings. A calendar's secret address lets anyone who has it read the calendar.
 

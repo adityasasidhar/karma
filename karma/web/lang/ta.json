@@ -592,5 +592,13 @@
  "I only open pages on the public web.": "பொது இணையத்தில் உள்ள பக்கங்களை மட்டுமே திறப்பேன்.",
  "That page returned {status}.": "அந்தப் பக்கம் {status} என்று பதிலளித்தது.",
  "I couldn't reach that page.": "அந்தப் பக்கத்தை அடைய முடியவில்லை.",
- "I can only read web pages and text.": "இணையப் பக்கங்களையும் உரையையும் மட்டுமே படிக்க முடியும்."
+ "I can only read web pages and text.": "இணையப் பக்கங்களையும் உரையையும் மட்டுமே படிக்க முடியும்.",
+ "I don't keep passwords or keys.": "கடவுச்சொற்களையோ கீகளையோ நான் வைத்துக்கொள்வதில்லை.",
+ "My memory is full. Forget something first.": "என் நினைவகம் நிரம்பிவிட்டது. முதலில் ஏதாவது ஒன்றை மறக்கச் செய்யுங்கள்.",
+ "Forget \"{name}\"": "\"{name}\" மறந்துவிடு",
+ "I'll remember: {x}": "நினைவில் வைத்துக்கொள்கிறேன்: {x}",
+ "Forgotten.": "மறந்துவிட்டேன்.",
+ "Nothing yet. Tell me about yourself and I'll keep what's useful.": "இன்னும் எதுவும் இல்லை. உங்களைப் பற்றிச் சொல்லுங்கள், பயனுள்ளதை நினைவில் வைத்துக்கொள்கிறேன்.",
+ "Memory": "நினைவகம்",
+ "What I remember about you. It stays on this laptop, and goes to Sarvam with your messages so I can use it.": "உங்களைப் பற்றி எனக்கு நினைவில் இருப்பவை. இது இந்த லேப்டாப்பிலேயே இருக்கும், நான் பயன்படுத்துவதற்காக உங்கள் செய்திகளுடன் Sarvam-க்கு அனுப்பப்படும்."
 }

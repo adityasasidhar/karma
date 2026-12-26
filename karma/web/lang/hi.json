@@ -592,5 +592,13 @@
  "I only open pages on the public web.": "मैं सिर्फ़ सार्वजनिक वेब के पेज खोलता हूँ।",
  "That page returned {status}.": "उस पेज ने {status} लौटाया।",
  "I couldn't reach that page.": "मैं उस पेज तक नहीं पहुँच पाया।",
- "I can only read web pages and text.": "मैं सिर्फ़ वेब पेज और टेक्स्ट पढ़ सकता हूँ।"
+ "I can only read web pages and text.": "मैं सिर्फ़ वेब पेज और टेक्स्ट पढ़ सकता हूँ।",
+ "I don't keep passwords or keys.": "मैं पासवर्ड या कीज़ नहीं रखता।",
+ "My memory is full. Forget something first.": "मेरी याददाश्त भर गई है। पहले कुछ भुला दें।",
+ "Forget \"{name}\"": "\"{name}\" भूल जाएँ",
+ "I'll remember: {x}": "याद रखूँगा: {x}",
+ "Forgotten.": "भूल गया।",
+ "Nothing yet. Tell me about yourself and I'll keep what's useful.": "अभी कुछ नहीं। अपने बारे में बताएँ, काम की बातें मैं याद रखूँगा।",
+ "Memory": "याददाश्त",
+ "What I remember about you. It stays on this laptop, and goes to Sarvam with your messages so I can use it.": "आपके बारे में मुझे जो याद है। यह इसी लैपटॉप पर रहता है, और आपके संदेशों के साथ Sarvam को जाता है ताकि मैं इसे इस्तेमाल कर सकूँ।"
 }

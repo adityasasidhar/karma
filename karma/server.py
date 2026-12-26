@@ -281,6 +281,8 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 karma.in_background(karma.draft, do["task"], do["check"])
             elif action == "apply":
                 karma.apply(do["suggestion"], str(do["text"]))
+            elif action == "forget":
+                karma.forget(str(do["memory"]))
             elif action == "told":
                 karma.told(do["suggestion"])
             elif action == "undo":

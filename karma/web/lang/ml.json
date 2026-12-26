@@ -592,5 +592,13 @@
  "I only open pages on the public web.": "ഞാൻ പൊതു വെബിലെ പേജുകൾ മാത്രമേ തുറക്കൂ.",
  "That page returned {status}.": "ആ പേജ് {status} തിരികെ നൽകി.",
  "I couldn't reach that page.": "എനിക്ക് ആ പേജിൽ എത്താനായില്ല.",
- "I can only read web pages and text.": "എനിക്ക് വെബ് പേജുകളും ടെക്സ്റ്റും മാത്രമേ വായിക്കാനാകൂ."
+ "I can only read web pages and text.": "എനിക്ക് വെബ് പേജുകളും ടെക്സ്റ്റും മാത്രമേ വായിക്കാനാകൂ.",
+ "I don't keep passwords or keys.": "ഞാൻ പാസ്‌വേഡുകളോ കീകളോ സൂക്ഷിക്കില്ല.",
+ "My memory is full. Forget something first.": "എന്റെ ഓർമ്മ നിറഞ്ഞു. ആദ്യം എന്തെങ്കിലും മറപ്പിക്കൂ.",
+ "Forget \"{name}\"": "\"{name}\" മറക്കൂ",
+ "I'll remember: {x}": "ഓർത്തുവെക്കാം: {x}",
+ "Forgotten.": "മറന്നു.",
+ "Nothing yet. Tell me about yourself and I'll keep what's useful.": "ഇതുവരെ ഒന്നുമില്ല. നിങ്ങളെക്കുറിച്ച് പറയൂ, ഉപകാരപ്പെടുന്നത് ഞാൻ ഓർത്തുവെക്കാം.",
+ "Memory": "ഓർമ്മ",
+ "What I remember about you. It stays on this laptop, and goes to Sarvam with your messages so I can use it.": "നിങ്ങളെക്കുറിച്ച് ഞാൻ ഓർക്കുന്നത്. ഇത് ഈ ലാപ്ടോപ്പിൽ തന്നെ ഇരിക്കും, എനിക്ക് ഉപയോഗിക്കാനായി നിങ്ങളുടെ സന്ദേശങ്ങൾക്കൊപ്പം Sarvam-ലേക്ക് പോകും."
 }

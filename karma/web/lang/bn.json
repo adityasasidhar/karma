@@ -592,5 +592,13 @@
  "I only open pages on the public web.": "আমি শুধু পাবলিক ওয়েবের পাতা খুলি।",
  "That page returned {status}.": "ওই পাতা {status} ফেরত দিয়েছে।",
  "I couldn't reach that page.": "আমি ওই পাতায় পৌঁছাতে পারিনি।",
- "I can only read web pages and text.": "আমি শুধু ওয়েব পাতা আর টেক্সট পড়তে পারি।"
+ "I can only read web pages and text.": "আমি শুধু ওয়েব পাতা আর টেক্সট পড়তে পারি।",
+ "I don't keep passwords or keys.": "আমি পাসওয়ার্ড বা কী রাখি না।",
+ "My memory is full. Forget something first.": "আমার মেমরি ভরে গেছে। আগে কিছু ভুলিয়ে দিন।",
+ "Forget \"{name}\"": "\"{name}\" ভুলে যাও",
+ "I'll remember: {x}": "মনে রাখব: {x}",
+ "Forgotten.": "ভুলে গেছি।",
+ "Nothing yet. Tell me about yourself and I'll keep what's useful.": "এখনও কিছু নেই। নিজের সম্পর্কে বলুন, দরকারি কথাগুলো আমি মনে রাখব।",
+ "Memory": "মেমরি",
+ "What I remember about you. It stays on this laptop, and goes to Sarvam with your messages so I can use it.": "আপনার সম্পর্কে আমি যা মনে রাখি। এটি এই ল্যাপটপেই থাকে, আর আপনার বার্তার সঙ্গে Sarvam-এ যায় যাতে আমি তা কাজে লাগাতে পারি।"
 }

@@ -43,6 +43,7 @@ export const ICONS = {
   right: "M9 6l6 6-6 6",
   cross: "M5 5l14 14M19 5L5 19",
   plus: "M12 5v14M5 12h14",
+  bookmark: "M6 3h12v18l-6-4-6 4z",
   day: "M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 10.500h16M8.500 3.500V8M15.500 3.500V8",
   folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   moon: "M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5A8.5 8.5 0 1 0 20.5 14.2Z",
@@ -405,6 +406,14 @@ function suggestionCard(m, box = "card pad") {
       editing === undefined ? pill(t("Edit"), () => { ui.editing["s" + id] = item.text; redraw(); }) : pill(t("Cancel"), () => { delete ui.editing["s" + id]; redraw(); }),
       pill(t("Already done"), () => act("told", { suggestion: id }))));
 }
+const forgetting = (x) => cross(t('Forget "{name}"', { name: x.text }), () => act("forget", { memory: x.id }));
+/** Says that Karma noted something, with the way to take it back. */
+const memoryNote = (m) => S.memory.some((x) => x.id === m.memory)
+  ? h("div", { class: "card memo" }, h("span", { class: "grow" }, t("I'll remember: {x}", { x: m.note })), forgetting({ id: m.memory, text: m.note }))
+  : h("div", { class: "mut" }, t("Forgotten."));
+const memoryList = () => h("div", { class: "card pad" }, S.memory.length
+  ? S.memory.map((x) => h("div", { class: "line edit" }, h("span", { class: "grow" }, x.text), forgetting(x)))
+  : h("div", { class: "mut" }, t("Nothing yet. Tell me about yourself and I'll keep what's useful.")));
 function sentCard() {
   if (!S.sent.length) return h("div", { class: "card pad mut" }, t("Nothing has been sent yet."));
   return h("div", { class: "card" }, h("div", { class: "pad" }, S.sent.map((x) => {
@@ -659,6 +668,7 @@ export function build(m) {
     case "finished": return talk(m.text, h("div", { class: "stack" }, fullBloom(task), task && h("div", { class: "card" }, taskRow(task, m.id))));
     case "suggestion": return talk(m.text, suggestionCard(m));
     case "ask": return talk(m.text, m.answer ? h("div", { class: "mut" }, m.answer) : task && h("div", { class: "stack" }, reasons(m), answers(m)));
+    case "memory": return talk(m.text, memoryNote(m));
     case "brief": return talk(m.text, briefCard());
     case "noticed": return talk(m.text, roomy.matches ? S.noticed.length > 0 && h("div", { class: "mut" }, t("They're on the left.")) : looseCard());
     case "log": return talk(m.text, logCard());
@@ -676,6 +686,7 @@ export function depends(m) {
   // Whatever this message draws from. It is redrawn only when this changes, so typing is never interrupted.
   const own = Object.entries(ui.open).filter(([k]) => k.startsWith(m.id));
   const edits = Object.entries(ui.editing).filter(([k]) => k.startsWith(m.id)).map(([k, v]) => [k, v.length]);
+  if (m.kind === "memory") return [m, S.memory.some((x) => x.id === m.memory)];
   if (m.kind === "draft") return [m, ui.lines[m.id]?.checks.length];
   if (m.kind === "list") return [m, S.tasks, S.removed, S.busy, own, edits];
   if (["task", "finished", "ask"].includes(m.kind)) return [m, S.tasks.find((t) => t.id === m.task), S.removed, S.busy, own, edits];
@@ -943,7 +954,7 @@ menu.addEventListener("beforetoggle", (e) => {
   if (e.newState !== "open") return;
   const item = (text, d, onclick) => h("button", { type: "button", onclick: () => { menu.hidePopover(); onclick(); } }, icon(d, 20, { "stroke-width": 1.7 }), text);
   menu.replaceChildren(...[
-    ...(S?.started ? [item(t("Settings"), ICONS.sliders, () => openPanel("general")), item(t("Plugins"), ICONS.plug, () => openPanel("plugins")), item(t("What have you sent?"), ICONS.plane, () => say(t("What have you sent?")))] : []),
+    ...(S?.started ? [item(t("Settings"), ICONS.sliders, () => openPanel("general")), item(t("Memory"), ICONS.bookmark, () => openPanel("memory")), item(t("Plugins"), ICONS.plug, () => openPanel("plugins"))] : []),
     isDark() ? item(t("Light theme"), ICONS.sun, swapTheme) : item(t("Dark theme"), ICONS.moon, swapTheme),
     S?.local && item(t("Quit Karma"), ICONS.power, quit)].filter(Boolean));
   menu.firstChild.autofocus = true;
@@ -968,6 +979,7 @@ const PAGES = {
     S.local && setting(t("Start when I log in"), t("I start watching on my own, without opening a window"), flip(t("Start when I log in"), S.login, () => act("login"))),
     S.local && h("div", { class: "pick line" }, h("span", {}, h("b", {}, t("Karma's icon in your apps")), h("span", { class: "mut" }, t("Opens me like any other app, without a terminal"))), S.icon ? h("span", { class: "mut have" }, t("Added")) : glass(t("Add"), () => act("icon"), { "aria-label": t("Add Karma's icon to your apps") }))) },
   folders: { name: "Folders", about: "I see nothing outside these folders.", from: () => placesFrom(FOLDERS), draw: () => placesCard(FOLDERS) },
+  memory: { name: "Memory", about: "What I remember about you. It stays on this laptop, and goes to Sarvam with your messages so I can use it.", from: () => [S.memory], draw: memoryList },
   plugins: { name: "Plugins", about: "Connect the apps you work in, and I can tick off what you finish there. I only ever read from them.", from: () => placesFrom(PLUGINS), draw: () => placesCard(PLUGINS) },
 };
 const trouble = () => (offline || ui.notice) && h("p", { class: "late", role: "alert" }, offline ? t("I can't reach Karma. Open it again, then try once more.") : ui.notice);

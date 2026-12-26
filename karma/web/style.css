@@ -50,6 +50,9 @@ h1 { margin: 0; font: 600 24px/1 Eczar, serif; padding-top: 3px; }
 .karma { font-size: 18px; }
 .karma p { margin: 0; max-width: 33ch; overflow-wrap: anywhere; }
 .karma.error p { color: var(--mut); }
+.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.card.memo { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 18px; font-size: 16.5px; }
+.memo .icon { flex: none; }
 .md { display: flex; flex-direction: column; gap: 10px; font-size: 17px; overflow-wrap: anywhere; }
 .karma .md p { max-width: 62ch; }
 .md h3 { margin: 4px 0 0; font-size: 18px; }

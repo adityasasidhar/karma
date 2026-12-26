@@ -592,5 +592,13 @@
  "I only open pages on the public web.": "ನಾನು ಸಾರ್ವಜನಿಕ ವೆಬ್‌ನ ಪುಟಗಳನ್ನು ಮಾತ್ರ ತೆರೆಯುತ್ತೇನೆ.",
  "That page returned {status}.": "ಆ ಪುಟ {status} ಹಿಂತಿರುಗಿಸಿದೆ.",
  "I couldn't reach that page.": "ನನಗೆ ಆ ಪುಟ ತಲುಪಲಾಗಲಿಲ್ಲ.",
- "I can only read web pages and text.": "ನಾನು ವೆಬ್ ಪುಟಗಳು ಮತ್ತು ಪಠ್ಯವನ್ನು ಮಾತ್ರ ಓದಬಲ್ಲೆ."
+ "I can only read web pages and text.": "ನಾನು ವೆಬ್ ಪುಟಗಳು ಮತ್ತು ಪಠ್ಯವನ್ನು ಮಾತ್ರ ಓದಬಲ್ಲೆ.",
+ "I don't keep passwords or keys.": "ನಾನು ಪಾಸ್‌ವರ್ಡ್‌ಗಳು ಅಥವಾ ಕೀಗಳನ್ನು ಇಟ್ಟುಕೊಳ್ಳುವುದಿಲ್ಲ.",
+ "My memory is full. Forget something first.": "ನನ್ನ ನೆನಪು ತುಂಬಿದೆ. ಮೊದಲು ಏನನ್ನಾದರೂ ಮರೆಸಿ.",
+ "Forget \"{name}\"": "\"{name}\" ಮರೆತುಬಿಡಿ",
+ "I'll remember: {x}": "ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ: {x}",
+ "Forgotten.": "ಮರೆತಿದ್ದೇನೆ.",
+ "Nothing yet. Tell me about yourself and I'll keep what's useful.": "ಇನ್ನೂ ಏನೂ ಇಲ್ಲ. ನಿಮ್ಮ ಬಗ್ಗೆ ಹೇಳಿ, ಉಪಯುಕ್ತವಾದದ್ದನ್ನು ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
+ "Memory": "ನೆನಪು",
+ "What I remember about you. It stays on this laptop, and goes to Sarvam with your messages so I can use it.": "ನಿಮ್ಮ ಬಗ್ಗೆ ನನಗೆ ನೆನಪಿರುವುದು. ಇದು ಈ ಲ್ಯಾಪ್‌ಟಾಪ್‌ನಲ್ಲೇ ಇರುತ್ತದೆ, ಮತ್ತು ನಾನು ಬಳಸಲು ನಿಮ್ಮ ಸಂದೇಶಗಳೊಂದಿಗೆ Sarvam ಗೆ ಹೋಗುತ್ತದೆ."
 }

@@ -592,5 +592,13 @@
  "I only open pages on the public web.": "నేను పబ్లిక్ వెబ్‌లోని పేజీలను మాత్రమే తెరుస్తాను.",
  "That page returned {status}.": "ఆ పేజీ {status} తిరిగి ఇచ్చింది.",
  "I couldn't reach that page.": "నేను ఆ పేజీని చేరుకోలేకపోయాను.",
- "I can only read web pages and text.": "నేను వెబ్ పేజీలు, టెక్స్ట్ మాత్రమే చదవగలను."
+ "I can only read web pages and text.": "నేను వెబ్ పేజీలు, టెక్స్ట్ మాత్రమే చదవగలను.",
+ "I don't keep passwords or keys.": "నేను పాస్‌వర్డ్‌లు లేదా కీలను ఉంచుకోను.",
+ "My memory is full. Forget something first.": "నా జ్ఞాపకశక్తి నిండిపోయింది. ముందు ఏదైనా మరిచిపోయేలా చేయండి.",
+ "Forget \"{name}\"": "\"{name}\" మర్చిపో",
+ "I'll remember: {x}": "గుర్తుంచుకుంటాను: {x}",
+ "Forgotten.": "మర్చిపోయాను.",
+ "Nothing yet. Tell me about yourself and I'll keep what's useful.": "ఇంకా ఏమీ లేదు. మీ గురించి చెప్పండి, ఉపయోగపడేవి గుర్తుంచుకుంటాను.",
+ "Memory": "జ్ఞాపకం",
+ "What I remember about you. It stays on this laptop, and goes to Sarvam with your messages so I can use it.": "మీ గురించి నాకు గుర్తున్నవి. ఇది ఈ ల్యాప్‌టాప్‌లోనే ఉంటుంది, నేను వాడుకోవడానికి మీ సందేశాలతో పాటు Sarvam‌కు వెళ్తుంది."
 }

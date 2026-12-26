@@ -257,6 +257,8 @@ def tidy(draft, seen, body, check):
 
 
 class Karma:
+    MEMORIES, MEMORY_LENGTH = 50, 200  # all of them go along with every message, so they stay few and short
+
     def __init__(self, store):
         self.store = store
         self.state = store.state
@@ -481,6 +483,29 @@ class Karma:
                 self.in_background(self.show_due)
             else:
                 self.in_background(self.agent.reply, message)
+
+    def remember(self, fact, replaces=""):
+        """Keep something about the user for later chats."""
+        fact = " ".join(str(fact).split())[:self.MEMORY_LENGTH]
+        if not fact or "[REDACTED]" in judge.redact(fact):
+            raise Problem(t("I don't keep passwords or keys."))
+        with self.lock:
+            memory = self.state["memory"]
+            same = next((m for m in memory if m["id"] == replaces or m["text"].lower() == fact.lower()), None)
+            if same:
+                memory.remove(same)
+            elif len(memory) >= self.MEMORIES:
+                raise Problem(t("My memory is full. Forget something first."))
+            item = {"id": self.store.new_id(), "text": fact, "at": time.time()}
+            memory.append(item)
+        return item, same
+
+    def forget(self, memory_id):
+        with self.lock:
+            item = next((m for m in self.state["memory"] if m["id"] == memory_id), None)
+            if item:
+                self.state["memory"].remove(item)
+        return item
 
     def show_list(self):
         if self.state["tasks"]:
@@ -1374,7 +1399,7 @@ class Karma:
                 "tasks": tasks, "messages": self.state["messages"][-80:],
                 "suggestions": suggestions, "notify": {"able": notify.able(), "on": self.state["notify"]},
                 "removed": removed["task"]["name"] if removed else "",
-                "doing": self.doing[-1] if self.doing else "", "writing": self.writing, "log": self.state["log"][-40:], "needs": self.ahead.needs(), "first": self.ahead.first(),
+                "doing": self.doing[-1] if self.doing else "", "writing": self.writing, "memory": self.state["memory"], "log": self.state["log"][-40:], "needs": self.ahead.needs(), "first": self.ahead.first(),
                 "noticed": [{"id": n["id"], "text": n["text"], "where": n["where"], "when": day(n["due"]) if n["due"] else "", "late": 0 < n["due"] < time.time()} for n in self.ahead.loose()],
                 "brief": self.state["brief"], "guide": self.guide(),
                 "sent": self.store.sent(),

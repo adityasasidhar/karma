@@ -592,5 +592,13 @@
  "I only open pages on the public web.": "ମୁଁ କେବଳ ସାର୍ବଜନୀନ ୱେବର ପୃଷ୍ଠା ଖୋଲେ।",
  "That page returned {status}.": "ସେହି ପୃଷ୍ଠା {status} ଫେରାଇଲା।",
  "I couldn't reach that page.": "ମୁଁ ସେହି ପୃଷ୍ଠାରେ ପହଞ୍ଚିପାରିଲି ନାହିଁ।",
- "I can only read web pages and text.": "ମୁଁ କେବଳ ୱେବ ପୃଷ୍ଠା ଓ ଲେଖା ପଢ଼ିପାରେ।"
+ "I can only read web pages and text.": "ମୁଁ କେବଳ ୱେବ ପୃଷ୍ଠା ଓ ଲେଖା ପଢ଼ିପାରେ।",
+ "I don't keep passwords or keys.": "ମୁଁ ପାସୱାର୍ଡ କିମ୍ବା କୀ ରଖେ ନାହିଁ।",
+ "My memory is full. Forget something first.": "ମୋ ସ୍ମୃତି ପୂର୍ଣ୍ଣ ହୋଇଗଲାଣି। ପ୍ରଥମେ କିଛି ଭୁଲାଇ ଦିଅନ୍ତୁ।",
+ "Forget \"{name}\"": "\"{name}\" ଭୁଲିଯାଅ",
+ "I'll remember: {x}": "ମନେ ରଖିବି: {x}",
+ "Forgotten.": "ଭୁଲିଗଲି।",
+ "Nothing yet. Tell me about yourself and I'll keep what's useful.": "ଏପର୍ଯ୍ୟନ୍ତ କିଛି ନାହିଁ। ନିଜ ବିଷୟରେ କୁହନ୍ତୁ, କାମର କଥାଗୁଡ଼ିକ ମୁଁ ମନେ ରଖିବି।",
+ "Memory": "ସ୍ମୃତି",
+ "What I remember about you. It stays on this laptop, and goes to Sarvam with your messages so I can use it.": "ଆପଣଙ୍କ ବିଷୟରେ ମୋର ଯାହା ମନେ ଅଛି। ଏହା ଏହି ଲ୍ୟାପଟପରେ ରହେ, ଏବଂ ମୁଁ ବ୍ୟବହାର କରିବା ପାଇଁ ଆପଣଙ୍କ ବାର୍ତ୍ତା ସହ Sarvam କୁ ଯାଏ।"
 }
