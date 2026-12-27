@@ -42,6 +42,11 @@ class Store:
         self.upgrade()
         self.state = {**json.loads(json.dumps(EMPTY)), **(json.loads(row[0]) if row else {})}
 
+    def close(self):
+        """Waits for a save that's under way: closing the database in the middle of one crashes Python itself."""
+        with self.lock:
+            self.db.close()
+
     def save(self):
         with self.lock:
             self.db.execute("insert or replace into state values (1, ?)", (json.dumps(self.state),))

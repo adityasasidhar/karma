@@ -50,7 +50,7 @@ class Base(unittest.TestCase):
         fake_sarvam.Fake.lines, fake_sarvam.Fake.doubts, fake_sarvam.Fake.refuse, sarvam.rejected = [], (), False, False
         engine.QUIET, engine.SUGGEST_AFTER = 0.0, 0.05
         self.karma = engine.Karma(store.Store())
-        self.addCleanup(self.karma.store.db.close)
+        self.addCleanup(self.karma.store.close)
         self.karma.set_folders([str(self.work)])
         self.karma.begin()
 
@@ -220,7 +220,7 @@ class Flow(Base):
         task = self.add()
         self.karma.store.save()
         again = engine.Karma(store.Store())
-        self.addCleanup(again.store.db.close)
+        self.addCleanup(again.store.close)
         self.resume.write_text(RESUME.replace("Intern, Beta", "Engineer, Acme"))
         for _ in range(4):
             again.look()
@@ -704,7 +704,7 @@ class Memory(Base):
         db.commit()
         db.close()
         self.karma = engine.Karma(store.Store(folder))
-        self.addCleanup(self.karma.store.db.close)
+        self.addCleanup(self.karma.store.close)
         self.settle()
         self.assertFalse(self.karma.task("7")["checks"][0]["met"])
         self.edit("Intern, Beta", "Intern, Beta\nEngineer, Acme")
@@ -911,7 +911,7 @@ class OneAtATime(Base):
     def test_it_is_shown_and_saved_at_once(self):
         self.start()
         again = store.Store()
-        self.addCleanup(again.db.close)
+        self.addCleanup(again.close)
         self.assertEqual(list(again.state["suggestions"]), list(self.karma.state["suggestions"]))
         self.assertEqual(again.state["messages"][-1]["kind"], "suggestion")
 

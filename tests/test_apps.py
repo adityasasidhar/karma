@@ -437,7 +437,7 @@ class Together(Connected):
         self.assertEqual(len(self.judged()), 1)
         self.karma.store.save()
         self.karma = engine.Karma(store.Store())
-        self.addCleanup(self.karma.store.db.close)
+        self.addCleanup(self.karma.store.close)
         self.look("github")
         self.assertEqual((self.karma.apps.on(), len(self.judged())), (["github"], 1))
 
