@@ -151,6 +151,11 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 return self.live()
             if url.path == "/api/folders" and self.is_local():
                 return self.folders(query.get("path"))
+            if url.path == "/api/places":
+                try:
+                    return self.reply(200, karma.places_for(query.get("task", "")))
+                except Problem as error:
+                    return self.reply(400, {"error": str(error)})
             return self.refuse(404, t("Not found"))
 
         def live(self):
@@ -216,6 +221,8 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
                 raise Problem(t("Do that on your laptop."))
             if action == "say":
                 karma.hear(str(do["text"]))
+            elif action == "add":
+                karma.add(str(do["text"]))
             elif action == "folders":
                 karma.set_folders(list(do["paths"]))
             elif action == "begin":
@@ -244,7 +251,7 @@ def make_server(karma, access, host="127.0.0.1", port=4747):
             elif action == "drop":
                 karma.drop(do["message"])
             elif action == "edit":
-                karma.edit_checks(do["task"], list(do["checks"]), from_day(str(do["due"])) if "due" in do else None)
+                karma.edit_task(do["task"], list(do["checks"]), from_day(str(do["due"])) if "due" in do else None, str(do.get("name") or ""), str(do["target"]) if "target" in do else None)
             elif action == "open":
                 karma.open_file(do["task"])
             elif action == "later":

@@ -3,8 +3,8 @@ const thread = $("thread");
 export const PETAL = "M100 97C74 50 71 26 100 4C129 26 126 50 100 97Z";
 export let S = null; // what the laptop last told us
 export const after = []; // run after each redraw
-let offline = false;
-const ui = { first: "", open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, find: {}, given: {}, signing: false, allDone: false, due: {} };
+let offline = false, misses = 0; // how often in a row the laptop didn't answer
+const ui = { first: "", typing: false, view: "chat", failed: 0, open: {}, editing: {}, lines: {}, sent: {}, picked: null, browse: null, adding: null, notice: "", connect: {}, find: {}, given: {}, signing: false, allDone: false };
 
 /* ---------- words ---------- */
 
@@ -205,6 +205,39 @@ function settle(rows, before) {
   }
 }
 
+let keys = false, composing = false; // whether they're using the keyboard, and whether a word is still being put together on it
+addEventListener("keydown", () => { keys = true; }, true);
+addEventListener("pointerdown", () => { keys = false; }, true);
+addEventListener("compositionstart", () => { composing = true; });
+addEventListener("compositionend", () => { composing = false; setTimeout(render); });
+const midWord = (node) => composing && !!node?.contains(document.activeElement); // a redraw now would lose the word
+const rowIn = (root, name) => name ? root.querySelector(`[data-row="${CSS.escape(name)}"]`) : null;
+const CONTROL = "button, a[href], input, select, textarea", touch = matchMedia("(pointer: coarse)");
+const controls = (root) => [root, ...root.querySelectorAll(CONTROL)].filter((c) => c.matches(CONTROL));
+const nameOf = (control) => control.getAttribute("aria-label") ?? control.textContent;
+/** Whoever is in something that's about to be redrawn keeps their place. With the keyboard, if what they pressed is gone, they go on with what took its place, or with what comes next. */
+function keepFocus(old) {
+  const at = document.activeElement;
+  if (!old?.contains(at)) return () => {};
+  const names = [...old.querySelectorAll("[data-row]")].map((r) => r.dataset.row), name = at.closest("[data-row]")?.dataset.row;
+  const was = controls(rowIn(old, name) ?? old), spot = was.indexOf(at), select = at.matches("textarea, input[type=text]") && [at.selectionStart, at.selectionEnd];
+  return (node) => {
+    const row = name ? rowIn(node, name) : node, now = row ? controls(row) : [];
+    const alike = now.filter((c) => c.tagName === at.tagName && nameOf(c) === nameOf(at)).sort((a, b) => Math.abs(now.indexOf(a) - spot) - Math.abs(now.indexOf(b) - spot))[0];
+    const same = now.length === was.length && now[spot]?.tagName === at.tagName ? now[spot] : alike;
+    if (same && !same.disabled) {
+      same.focus({ preventScroll: true });
+      if (select) same.setSelectionRange(...select);
+      return;
+    }
+    if (!keys) return;
+    const all = [...node.querySelectorAll("[data-row]")], after = names.slice(names.indexOf(name) + 1);
+    const next = row ?? all.find((r) => !names.includes(r.dataset.row)) ?? all.find((r) => after.includes(r.dataset.row)) ?? all.at(-1) ?? node;
+    const first = controls(next).find((c) => !c.disabled), title = node.querySelector("h2");
+    (!first || (touch.matches && first.matches("input, textarea")) ? title : first)?.focus(); // on a phone a text field would bring up the keyboard
+  };
+}
+
 let following = 0;
 function follow(step) {
   // Keeps something in view while it grows, until it's done or the person scrolls.
@@ -212,7 +245,7 @@ function follow(step) {
   const tick = () => { if (mine !== following) return; step(); if (performance.now() < end) requestAnimationFrame(tick); };
   tick();
 }
-for (const event of ["wheel", "touchmove", "keydown"]) thread.addEventListener(event, () => { following++; }, { passive: true });
+for (const event of ["wheel", "touchmove", "keydown", "pointerdown"]) thread.addEventListener(event, () => { following++; }, { passive: true });
 
 function relabel(el, text) {
   if (el.textContent === text) return;
@@ -230,6 +263,7 @@ async function act(action, data = {}) {
     response = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
   } catch {
     offline = true;
+    ui.failed++;
     render();
     return false;
   }
@@ -241,7 +275,9 @@ async function act(action, data = {}) {
 const waiting = () => { try { return JSON.parse(localStorage.getItem("karma-waiting") || "[]"); } catch { return []; } };
 const keepWaiting = (list) => { try { localStorage.setItem("karma-waiting", JSON.stringify(list)); } catch { /* private mode */ } };
 
+const addTask = (text) => act("add", { text });
 async function say(text) {
+  look("chat"); // the answer comes there
   if (!offline && (await act("say", { text }))) return;
   if (offline) { keepWaiting([...waiting(), text]); render(true); }
 }
@@ -261,6 +297,7 @@ async function listen() {
       S = next;
       const back = offline;
       offline = false;
+      misses = ui.failed = 0;
       if (back || waiting().length) {
         const list = waiting();
         keepWaiting([]);
@@ -269,6 +306,7 @@ async function listen() {
       render();
     } catch {
       offline = true;
+      misses++;
       render();
       await new Promise((done) => setTimeout(done, 3000));
     }
@@ -279,7 +317,7 @@ async function listen() {
 async function translate(code) {
   try { table = code === "en" ? {} : await (await fetch(`/lang/${code}.json`)).json(); } catch { table = {}; }
   lang = document.documentElement.lang = code;
-  for (const [selector, label] of [["#message", "Message Karma"], ["#mic", "Dictate a message"], ["#talk", "Talk with Karma live"], ["#send", "Send"], ["#more", "More"], ["#side", "Where Karma looks"], ["#board", "Your tasks"], ["#setup", "Setting up Karma"], ["#live", "Live mode"]]) document.querySelector(selector).setAttribute("aria-label", t(label));
+  for (const [selector, label] of [["#message", "Message Karma"], ["#composer", "Message Karma"], ["#mic", "Dictate a message"], ["#talk", "Talk with Karma live"], ["#send", "Send"], ["#more", "More"], ["#side", "Where Karma looks"], ["#board", "Your tasks"], ["#setup", "Setting up Karma"], ["#live", "Live mode"], ["#views", "What to show"], ["#latest", "Go to the latest message"]]) document.querySelector(selector).setAttribute("aria-label", t(label));
   $("message").placeholder = t("Message Karma");
   $("places-hint").textContent = t("Shows the folders Karma may look in");
   for (const { node } of drawn.values()) node.remove(); // what was drawn is in the old language
@@ -300,12 +338,21 @@ function words(label, value, limit, oninput, extra = {}) {
   requestAnimationFrame(fit);
   return box;
 }
-/** The checks of a task as rows to change, take out or add to. */
-const checkRows = (texts, change, remove, add) => h("div", { class: "checks" },
-  texts.map((text, i) => h("div", { class: "line" }, mark(false),
-    words(t("Check {n}", { n: i + 1 }), text, 120, (now) => change(i, now), { placeholder: t("What would prove it?") }),
-    texts.length > 1 && cross(t("Remove check {n}", { n: i + 1 }), () => remove(i)))),
-  h("button", { type: "button", class: "line add", onclick: add }, icon(ICONS.plus, 24, { "stroke-width": 1.8 }), t("Add a check")));
+/** The checks of a task as rows to change, take out or add to. `list` holds the texts, and `redraw` draws what they're part of. */
+function checkRows(id, list, change, redraw, blank = "") {
+  const on = (i) => { redraw(); [...document.querySelectorAll(`[data-checks="${CSS.escape(id)}"]`)].find((c) => c.offsetParent)?.querySelectorAll(".words")[i]?.focus(); };
+  return h("div", { class: "checks", "data-checks": id },
+    list.map((check, i) => h("div", { class: "line" }, mark(false),
+      words(t("Check {n}", { n: i + 1 }), check.text ?? check, 120, (now) => change(i, now), { placeholder: t("What would prove it?") }),
+      list.length > 1 && cross(t("Remove check {n}", { n: i + 1 }), () => { list.splice(i, 1); on(Math.max(0, i - 1)); }))),
+    h("button", { type: "button", class: "line add", onclick: () => { list.push(blank && { ...blank }); on(list.length - 1); } }, icon(ICONS.plus, 24, { "stroke-width": 1.8 }), t("Add a check")));
+}
+/** Where to look, as a choice. */
+function whereField(options, value, change) {
+  const pick = h("select", { "aria-label": t("Where to look"), disabled: options.length < 2, onchange: () => change(pick.value) }, options.map((o) => h("option", { value: o.path }, o.label)));
+  pick.value = value;
+  return h("label", { class: "where" }, icon(ICONS.folder, 24, { "stroke-width": 1.6 }), h("span", {}, t("Look in")), pick, options.length > 1 && icon(ICONS.down, 16));
+}
 
 /** A time as the day it's on here, the way a date field wants it. */
 const dayOf = (at) => { const d = new Date(at * 1000); return at ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : ""; };
@@ -322,13 +369,37 @@ const checkLine = (task, check) => h("div", { class: "check" }, mark(check.met),
   h("div", {}, h("b", {}, check.text), h("div", { class: "mut" }, check.proof)),
   glass(check.met ? t("That's wrong") : t("Mark done"), () => act("flip", { task: task.id, check: check.id })));
 const looking = (task) => h("div", { class: "mut" }, t("Looking in: {where}", { where: task.where }));
-const startEdit = (task, key) => { ui.due[key] = dayOf(task.due); ui.editing[key] = task.checks.map((c) => ({ id: c.id, text: c.text })); render(); };
-const editor = (task, key, edits) => [
-  checkRows(edits.map((c) => c.text), (i, now) => { edits[i].text = now; }, (i) => { edits.splice(i, 1); render(); }, () => { edits.push({ text: "" }); render(); }),
-  dueField(ui.due[key], (now) => { ui.due[key] = now; }),
-  h("div", { class: "row" },
-    pill(t("Save"), async () => { if (await act("edit", { task: task.id, checks: edits, ...(ui.due[key] !== dayOf(task.due) && { due: ui.due[key] }) })) { delete ui.editing[key]; render(); } }, true),
-    pill(t("Cancel"), () => { delete ui.editing[key]; render(); }))];
+/** Change a task where it stands. The other places it could look are asked for once it's open. */
+async function startEdit(task, key) {
+  const edits = ui.editing[key] = { name: task.name, checks: task.checks.map((c) => ({ id: c.id, text: c.text })), due: dayOf(task.due), places: [{ path: "", label: task.where }], target: "" };
+  render();
+  const row = () => document.querySelector(`[data-row="${CSS.escape(key)}"]`);
+  if (keys) row()?.querySelector(".words")?.focus({ preventScroll: true });
+  follow(() => row()?.scrollIntoView({ block: "nearest" }));
+  try {
+    const response = await fetch(`/api/places?task=${encodeURIComponent(task.id)}`);
+    if (!response.ok) return;
+    edits.places = await response.json();
+    edits.target = edits.places[0].path;
+    render();
+  } catch { /* it keeps the place it has */ }
+}
+const editing = (starts) => Object.entries(ui.editing).filter(([k]) => k.startsWith(starts)).map(([k, v]) => [k, v.checks?.length, v.places?.length]);
+function editor(task, key, edits) {
+  const close = () => { delete ui.editing[key]; render(); };
+  const moved = () => edits.target !== edits.places[0].path;
+  const save = async () => {
+    const { name, checks, due, target } = edits;
+    if (await act("edit", { task: task.id, checks, ...(name.trim() && name !== task.name && { name }), ...(moved() && { target }), ...(due !== dayOf(task.due) && { due }) })) close();
+  };
+  const hint = h("div", { class: "mut", hidden: !moved() }, t("What's there already won't count, only what you do from now on."));
+  return [
+    h("div", { class: "naming" }, words(t("Task"), edits.name, 80, (now) => { edits.name = now; })),
+    checkRows(key, edits.checks, (i, now) => { edits.checks[i].text = now; }, render, { text: "" }),
+    whereField(edits.places, edits.target, (now) => { edits.target = now; hint.hidden = !moved(); }), hint,
+    dueField(edits.due, (now) => { edits.due = now; }),
+    h("div", { class: "row" }, pill(t("Save"), save, true), pill(t("Cancel"), close))];
+}
 
 function taskRow(task, key, startOpen) {
   const open = ui.open[key] ?? !!startOpen;
@@ -343,7 +414,7 @@ function taskRow(task, key, startOpen) {
   const row = h("div", { class: "task", "data-row": key },
     h("button", { type: "button", class: "head", "aria-expanded": String(open), onclick: toggle },
       flower(54, task.met / task.checks.length, from, age),
-      h("span", {}, h("b", {}, task.name), h("span", { class: "mut" }, task.status)),
+      h("span", {}, h("b", {}, task.name), h("span", { class: task.late ? "mut late" : "mut" }, task.status)),
       icon(ICONS.down, 18, { class: "turn" })));
   if (!open) return row;
   const body = h("div", { class: "body fold" });
@@ -356,8 +427,8 @@ function taskRow(task, key, startOpen) {
       h("div", { class: "row" },
         next && task.drafts && pill(t("Draft it for me"), () => act("draft", { task: task.id, check: next.id }), true, { disabled: S.busy }),
         next && shows(task, pill),
-        pill(t("Edit checks"), () => startEdit(task, key)),
-        pill(t("Delete task"), () => act("delete", { task: task.id }))));
+        pill(t("Edit"), () => startEdit(task, key), false, { "aria-label": t("Edit {name}", { name: task.name }) }),
+        pill(t("Delete"), () => act("delete", { task: task.id }), false, { "aria-label": t("Delete {name}", { name: task.name }) })));
   }
   row.append(body);
   return row;
@@ -365,23 +436,51 @@ function taskRow(task, key, startOpen) {
 /** A way to get to the work itself: the file, or the page on GitHub. */
 const shows = (task, make, main = false) => task.link ? h("a", { class: `${make === glass ? "pill glass" : "pill"}${main ? " main" : ""}`, href: task.link, target: "_blank", rel: "noreferrer" }, t("Open on GitHub"))
   : task.file && S.local && (make === glass ? glass(t("Open {name}", { name: task.file }), () => act("open", { task: task.id })) : pill(t("Open {name}", { name: task.file }), () => act("open", { task: task.id }), main));
-function removedRow() {
-  return S.removed && h("div", { class: "task pad", "data-row": "removed" },
-    h("div", { class: "undo" }, h("span", { class: "mut" }, t('Deleted "{name}"', { name: S.removed })), glass(t("Undo"), () => act("restore"))));
+const removedRow = () => h("div", { class: "task pad", "data-row": "removed" },
+  h("div", { class: "undo" }, h("span", { class: "mut" }, t('Deleted "{name}"', { name: S.removed.name })), glass(t("Undo"), () => act("restore"))));
+const isOpenTask = (task) => task.met < task.checks.length;
+/** The tasks as they matter: the one to start with, then by when they're due. What's finished comes newest first. */
+function inOrder() {
+  const rank = (task) => [S.first?.task === task.id ? 0 : 1, task.due || Infinity];
+  const open = S.tasks.filter(isOpenTask).map((task) => [rank(task), task]).sort(([a], [b]) => a[0] - b[0] || (a[1] === b[1] ? 0 : a[1] - b[1])).map(([, task]) => task);
+  return { open, done: S.tasks.filter((task) => !isOpenTask(task)).reverse() };
 }
-function draftCard(m) {
+const orders = {}; // which tasks each list last had, in order
+const hadIn = (list, gone) => !!orders[list]?.includes(gone.id);
+/** A row for each task. One that was just deleted leaves the way to take it back right where it was. */
+function listed(list, tasks, row, gone) {
+  const rows = tasks.map(row), ids = tasks.map((task) => task.id);
+  if (gone && hadIn(list, gone)) {
+    const next = orders[list].slice(orders[list].indexOf(gone.id) + 1).find((id) => ids.includes(id)), at = next ? ids.indexOf(next) : ids.length;
+    rows.splice(at, 0, removedRow());
+    ids.splice(at, 0, gone.id);
+  }
+  orders[list] = ids;
+  return rows;
+}
+/** The list, when they ask for it in the thread. What's still to do comes first. */
+function listCard(m) {
+  const { open, done } = inOrder(), key = `${m.id}:all`, few = ui.open[key] ? done : done.slice(0, 3), row = (task) => taskRow(task, `${m.id}:${task.id}`);
+  return h("div", { class: "card" }, listed(`${m.id}:open`, open, row, S.removed), listed(`${m.id}:done`, few, row, S.removed),
+    few.length < done.length && h("div", { class: "task more" }, link(t("Show all {n}", { n: S.tasks.length }), () => { ui.open[key] = true; render(); })));
+}
+/** What Karma will look for, to correct and agree to. In the thread it's a card, on the board it's something that needs them. */
+function draftCard(m, box = "card", title = true) {
   const local = (ui.lines[m.id] ??= { name: m.name, checks: [...m.checks], target: m.options[0].path, due: dayOf(m.due) });
   const ready = local.checks.some((c) => c.trim());
-  const go = pill(t("Looks right"), () => { const { due, ...rest } = local; act("confirm", { message: m.id, ...rest, ...(due !== dayOf(m.due) && { due }) }); }, true, { disabled: !ready });
+  const confirm = async () => {
+    const { due, ...rest } = local;
+    if (await act("confirm", { message: m.id, ...rest, ...(due !== dayOf(m.due) && { due }) }) && box === "need" && !keys) $("board").scrollTo({ top: 0, behavior: moves() ? "smooth" : "auto" });
+  };
+  const go = pill(t("Looks right"), confirm, true, { disabled: !ready });
   const hint = h("div", { class: "mut", hidden: ready }, t("Add at least one check, so I know what to look for."));
   const watch = () => { const ok = local.checks.some((c) => c.trim()); go.disabled = !ok; hint.hidden = ok; };
-  const where = h("select", { "aria-label": t("Where to look"), onchange: (e) => { local.target = e.target.value; } }, m.options.map((o) => h("option", { value: o.path }, o.label)));
-  where.value = local.target;
-  return h("div", { class: "card plan" },
+  return h("div", { class: `${box} plan` },
+    box === "need" && title && [h("b", {}, t("Does this look right?")), m.text && h("div", { class: "mut" }, m.text)],
     h("div", { class: "head" }, flower(54, 0), h("div", {}, words(t("Task"), local.name, 80, (now) => { local.name = now; }), h("div", { class: "mut" }, t("Tap any of this to change it")))),
-    checkRows(local.checks, (i, now) => { local.checks[i] = now; watch(); }, (i) => { local.checks.splice(i, 1); render(true); }, () => { local.checks.push(""); render(true); }),
+    checkRows(m.id, local.checks, (i, now) => { local.checks[i] = now; watch(); }, () => render(true)),
     hint,
-    h("label", { class: "where" }, icon(ICONS.folder, 24, { "stroke-width": 1.6 }), h("span", {}, t("Look in")), where, icon(ICONS.down, 16)),
+    whereField(m.options, local.target, (now) => { local.target = now; }),
     dueField(local.due, (now) => { local.due = now; }),
     h("div", { class: "row" }, go, pill(t("Not a task"), () => act("drop", { message: m.id }))));
 }
@@ -647,7 +746,7 @@ const micCard = ({ text, hint, again }) => h("div", { class: "card alert" },
   h("span", { class: "badge" }, icon(ICONS.mute, 22, { "stroke-width": 1.8 })),
   h("div", {}, h("h2", {}, text), h("div", { class: "mut" }, hint), pill(t("Try again"), () => { notice(""); $(again).click(); })),
   cross(t("Dismiss"), () => notice("")));
-const tries = (...texts) => h("div", { class: "row" }, texts.map((x) => pill(x, () => say(x))));
+const tries = (send, ...texts) => h("div", { class: "row" }, texts.map((x) => pill(x, () => send(x), false, { disabled: S.busy })));
 const HELP = () => [
   ["I tell you what matters", "Each morning, and before something is due. I also look for things you left open in your notes."],
   ["I tick it off, with proof", "A file you saved or a commit has to show it's done. If I'm not sure, I ask."],
@@ -663,8 +762,8 @@ export function build(m) {
   const task = m.task && S.tasks.find((t) => t.id === m.task);
   switch (m.kind) {
     case "draft": return talk(m.text, draftCard(m));
-    case "list": return talk(m.text, h("div", { class: "card" }, S.tasks.map((t) => taskRow(t, `${m.id}:${t.id}`)), removedRow()));
-    case "task": return talk(m.text, task ? h("div", { class: "card" }, taskRow(task, m.id, m.open)) : S.removed && h("div", { class: "card" }, removedRow()));
+    case "list": return talk(m.text, listCard(m));
+    case "task": return talk(m.text, task ? h("div", { class: "card" }, taskRow(task, m.id, m.open)) : S.removed?.id === m.task && h("div", { class: "card" }, removedRow()));
     case "finished": return talk(m.text, h("div", { class: "stack" }, fullBloom(task), task && h("div", { class: "card" }, taskRow(task, m.id))));
     case "suggestion": return talk(m.text, suggestionCard(m));
     case "ask": return talk(m.text, m.answer ? h("div", { class: "mut" }, m.answer) : task && h("div", { class: "stack" }, reasons(m), answers(m)));
@@ -675,27 +774,27 @@ export function build(m) {
     case "sent": return talk(m.text, sentCard());
     case "places": return talk(m.text, placesCard(m));
     case "due": return talk(m.text, dueCard());
-    case "examples": return talk(m.text, !roomy.matches && tries(t("Update my resume"), t("Finish my README"))); // the board has some too
+    case "examples": return talk(m.text, !roomy.matches && tries(addTask, t("Update my resume"), t("Finish my README"))); // the board has some too
     case "help": return talk(m.text, h("div", { class: "stack" },
       h("div", { class: "card pad" }, HELP().map(([what, more]) => h("div", {}, h("b", {}, what), h("div", { class: "mut" }, more)))),
-      S.started && tries(t("What's new?"), t("What's on my list?"), S.due.length ? t("What's due?") : t("Connect an app"))));
+      S.started && tries(say, t("What's new?"), t("What's on my list?"), S.due.length ? t("What's due?") : t("Connect an app"))));
     default: return talk(m.text, null, m.error);
   }
 }
 export function depends(m) {
   // Whatever this message draws from. It is redrawn only when this changes, so typing is never interrupted.
   const own = Object.entries(ui.open).filter(([k]) => k.startsWith(m.id));
-  const edits = Object.entries(ui.editing).filter(([k]) => k.startsWith(m.id)).map(([k, v]) => [k, v.length]);
+  const edits = editing(m.id);
   if (m.kind === "memory") return [m, S.memory.some((x) => x.id === m.memory)];
   if (m.kind === "draft") return [m, ui.lines[m.id]?.checks.length];
-  if (m.kind === "list") return [m, S.tasks, S.removed, S.busy, own, edits];
+  if (m.kind === "list") return [m, S.tasks, S.first?.task, S.removed, S.busy, own, edits];
   if (["task", "finished", "ask"].includes(m.kind)) return [m, S.tasks.find((t) => t.id === m.task), S.removed, S.busy, own, edits];
   if (m.kind === "suggestion") return [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined];
-  if (m.kind === "help") return [m, S.started, !!S.due.length];
+  if (m.kind === "help") return [m, S.started, !!S.due.length, S.busy];
   if (m.kind === "due") return [m, S.due];
   if (m.kind === "brief") return [m, S.first, S.first && S.tasks.find((t) => t.id === S.first.task), S.busy, roomy.matches || [S.due, S.noticed, looseShown()]];
   if (m.kind === "noticed") return [m, S.noticed, S.busy, roomy.matches];
-  if (m.kind === "examples") return [m, roomy.matches];
+  if (m.kind === "examples") return [m, roomy.matches, S.busy];
   if (m.kind === "log") return [m, S.log.at(-1)?.at];
   if (m.kind === "sent") return [m, S.sent.map((x) => x.id), ui.sent];
   if (m.kind === "places") return [m, placesFrom(m)];
@@ -783,7 +882,7 @@ function drawSetup() {
 function land() {
   stepDrawn = -1;
   try { localStorage.removeItem("karma-step"); } catch { /* private mode */ }
-  const change = () => { ready = false; render(); ($("board").querySelector(".first .field") ?? $("message")).focus(); };
+  const change = () => { ready = false; render(); ($("board").querySelector(".adder .field") ?? $("message")).focus(); };
   if (still.matches || document.hidden || !document.startViewTransition) return change();
   document.startViewTransition(change).ready.catch(() => {});
 }
@@ -810,12 +909,32 @@ function guide() {
 
 const roomy = matchMedia("(min-width: 900px) and (min-height: 480px)"), roomier = matchMedia("(min-width: 1140px)"); // a phone on its side is wide too, but not tall
 let undone, fresh; // a deletion that's no news here any more, and one that still is
+const onlyTasks = () => !!S?.started && !roomy.matches && ui.view === "tasks"; // on a phone the list takes the place of the thread
 
+/** On a phone, go to the thread or to the list. */
+function look(view) {
+  if (roomy.matches || ui.view === view) return;
+  if (view === "tasks") look.left = below() < 40 ? null : thread.scrollTop;
+  ui.view = view;
+  for (const m of S.needs) if (drawn.has(m.id)) drawn.get(m.id).sig = ""; // it may have been changed in the other one
+  delete panes.board;
+  render();
+  if (view === "chat") thread.scrollTop = look.left ?? thread.scrollHeight;
+}
+/** What needs an answer is on the board when that's on screen, and the thread only points there, so nothing is asked twice. */
+const onBoard = (m) => roomy.matches && S.needs.some((n) => n.id === m.id);
+const pointer = (m) => talk(m.text, link(t("Answer at the top of your list"), () => {
+  const row = rowIn($("board"), `need${m.id}`);
+  row?.scrollIntoView({ block: "nearest", behavior: moves() ? "smooth" : "auto" });
+  (row?.querySelector(".pill.main:enabled") ?? (row && controls(row)[0]))?.focus({ preventScroll: true });
+}));
+
+/** The task to start with, in full. The others are rows that open. */
 function plot(task) {
   const key = `board:${task.id}`, edits = ui.editing[key], next = task.checks.find((c) => !c.met), { from, age } = growth(task), first = S.first?.task === task.id && !edits;
-  return h("article", { class: first ? "plot first" : "plot", "data-row": key }, flower(92, task.met / task.checks.length, from, age),
+  return h("article", { class: "plot", "data-row": key }, flower(92, task.met / task.checks.length, from, age),
     h("div", { class: "about" }, first && S.tasks.filter(isOpenTask).length > 1 && h("div", { class: "tag" }, t("Start here")),
-      h("h3", {}, task.name), h("div", { class: task.late ? "mut late" : "mut" }, task.status),
+      !edits && [h("h3", {}, task.name), h("div", { class: task.late ? "mut late" : "mut" }, task.status)],
       edits ? editor(task, key, edits) : [
         ...task.checks.map((check) => checkLine(task, check)),
         first && h("div", { class: "start" }, firstRow(task)),
@@ -825,9 +944,9 @@ function plot(task) {
           glass(t("Edit"), () => startEdit(task, key), { "aria-label": t("Edit {name}", { name: task.name }) }),
           glass(t("Delete"), () => act("delete", { task: task.id }), { "aria-label": t("Delete {name}", { name: task.name }) })))]));
 }
-const isOpenTask = (t) => t.met < t.checks.length;
-/** Something that waits for an answer: a question, or a draft to look at. */
-function need(m) {
+/** Something that waits for an answer: a plan to agree to, a question, or a draft to look at. */
+function need(m, title = true) {
+  if (m.kind === "draft") return h("div", { "data-row": `need${m.id}` }, draftCard(m, "need", title));
   if (m.kind === "suggestion") return h("div", { "data-row": `need${m.id}` }, suggestionCard(m, "need"));
   const task = S.tasks.find((t) => t.id === m.task), check = task?.checks.find((c) => c.id === m.check);
   return h("div", { class: "need", "data-row": `need${m.id}` }, h("b", {}, t('Is "{check}" done?', { check: check?.text })), h("div", { class: "mut" }, t('For "{task}".', { task: task?.name }), " ", m.advice), m.seen && h("div", { class: "seen" }, t("I saw {what}", { what: m.seen })), answers(m));
@@ -847,37 +966,50 @@ function calendar() {
     h("div", { class: "month", "aria-hidden": "true" }, Array.from({ length: 7 }, (_, i) => h("small", {}, new Date(2026, 0, 5 + i).toLocaleDateString(lang === "en" ? "en" : `${lang}-IN`, { weekday: "narrow" }))), Array.from({ length: gap }, () => h("span")),
       Array.from({ length: days }, (_, i) => h("span", { class: i + 1 < today ? "over" : i + 1 === today ? "today" : "" }, String(i + 1)))));
 }
+/** Somewhere to type a task. It becomes a plan straight away, without the chat deciding whether it is one. */
+function adder(label) {
+  const add = async () => {
+    const text = ui.first.trim();
+    if (!text || S.busy || !(await addTask(text))) return; // what they typed stays if it didn't get through
+    ui.first = "";
+    ui.typing = false;
+    if (panes.board) panes.board.sig = "";
+    render();
+  };
+  const field = h("input", { class: "field", type: "text", "aria-label": label, placeholder: t("Such as: finish my lab report by Friday"), maxlength: 600, autocomplete: "off", value: ui.first, disabled: S.busy, oninput: () => { ui.first = field.value; },
+    onkeydown: (e) => { if (e.key === "Escape" && ui.typing) { ui.typing = false; render(); } } });
+  return h("form", { class: "adder", "data-row": "adder", onsubmit: (e) => { e.preventDefault(); add(); } }, field, h("button", { type: "submit", class: "pill main", disabled: S.busy }, t("Add it")));
+}
+const startTyping = () => { ui.typing = true; render(); $("board").querySelector(".adder .field")?.focus(); };
 function board() {
-  const all = S.tasks.filter(isOpenTask), done = S.tasks.filter((t) => !isOpenTask(t)).reverse();
-  const place = (t) => [S.first?.task === t.id ? 0 : 1, t.due || Infinity];
-  const open = all.map((t) => [place(t), t]).sort(([a], [b]) => a[0] - b[0] || (a[1] === b[1] ? 0 : a[1] - b[1])).map(([, t]) => t);
+  const { open, done } = inOrder(), gone = S.removed && S.removed.id !== undone ? S.removed : null;
   const waits = S.due.filter((d) => !d.added), few = ui.allDone ? done : done.slice(0, 6), needs = S.needs;
-  const empty = !open.length && !needs.length, bare = empty && !done.length && !waits.length && !S.noticed.length && !(S.removed && S.removed !== undone);
-  const fresh = empty && !done.length && ["task", "plan"].includes(S.guide) && S.guide; // their very first task, the last petal
-  const add = () => { const text = ui.first.trim(); if (text && !S.busy) { ui.first = ""; say(text); } };
-  const field = fresh === "task" && h("input", { class: "field", type: "text", "aria-label": t("Your first task"), placeholder: t("Such as: finish my lab report by Friday"), maxlength: 600, autocomplete: "off", value: ui.first, disabled: S.busy, oninput: () => { ui.first = field.value; } });
+  const nothing = !open.length && !done.length, empty = !open.length && !needs.length, bare = empty && !done.length && !waits.length && !S.noticed.length && !gone;
+  const fresh = nothing && needs.every((m) => m.kind === "draft") && ["task", "plan"].includes(S.guide) && S.guide; // their very first task, the last petal
   if (fresh) return h("div", { class: bare ? "sheet bare" : "sheet" }, h("div", { class: "idle" }, flower(150, 5 / 6)),
-    h("h2", {}, fresh === "plan" ? t("Does this look right?") : S.busy ? t("One moment") : t("What do you want to get done first?")),
-    h("p", { class: "mut" }, fresh === "plan" ? t("On the right is what I'll look for. Change anything that's off, then press Looks right.") : S.busy ? t("I'm working out how to tell when it's done.")
+    h("h2", { tabindex: -1 }, fresh === "plan" ? t("Does this look right?") : S.busy ? t("One moment") : t("What do you want to get done first?")),
+    h("p", { class: "mut" }, fresh === "plan" ? t("This is what I'll look for. Change anything that's off, then press Looks right.") : S.busy ? t("I'm working out how to tell when it's done.")
       : t("Pick something real that you can start today. I'll work out how to tell when it's done.")),
-    field && h("form", { class: "first", onsubmit: (e) => { e.preventDefault(); add(); } }, field, h("button", { type: "submit", class: "pill main", disabled: S.busy }, t("Add it"))),
-    field && !S.busy && tries(t("Update my resume"), t("Finish my report by Friday")),
-    S.noticed.length > 0 && !S.busy && field && h("div", { class: "part" }, h("h3", { class: "soft" }, t("Or start with something still open in your notes")), S.noticed.map(looseRow)));
+    fresh === "plan" && h("div", { class: "needs" }, needs.map((m) => need(m, false))),
+    fresh === "task" && adder(t("Your first task")),
+    fresh === "task" && !S.busy && tries(addTask, t("Update my resume"), t("Finish my report by Friday")),
+    S.noticed.length > 0 && !S.busy && fresh === "task" && h("div", { class: "part" }, h("h3", { class: "soft" }, t("Or start with something still open in your notes")), S.noticed.map(looseRow)));
   return h("div", { class: bare ? "sheet bare" : "sheet" },
     empty && h("div", { class: "top" }, h("div", { class: "idle" }, flower(150, done.length ? 1 : 0)), calendar()),
-    h("h2", {}, needs.length ? many(needs.length, "One thing needs you", "{n} things need you") : open.length ? many(open.length, "One thing to do", "{n} things to do") : done.length ? t("All done") : t("What do you want to get done?")),
+    h("h2", { tabindex: -1 }, needs.length ? many(needs.length, "One thing needs you", "{n} things need you") : open.length ? many(open.length, "One thing to do", "{n} things to do") : done.length ? t("All done") : t("What do you want to get done?")),
     empty ? h("p", { class: "mut" }, t("Tell me, then just do it. I look at the work itself, and tick it off when I see the proof."))
       : h("p", { class: "mut now" }, h("i", {}), h("span", { id: "now" }, nowLine())),
     (!needs.length || S.guide === "tick") && guide(),
-    empty && tries(t("Update my resume"), t("Finish my report by Friday"), t("What can you do?")),
-    needs.length > 0 && h("div", { class: "needs" }, needs.map(need)),
+    empty && adder(t("Add a task")),
+    empty && tries((text) => text === t("What can you do?") ? say(text) : addTask(text), t("Update my resume"), t("Finish my report by Friday"), t("What can you do?")),
+    needs.length > 0 && h("div", { class: "needs" }, needs.map((m) => need(m))),
     needs.length > 0 && open.length > 0 && h("h3", { class: "soft gap" }, many(open.length, "One thing to do", "{n} things to do")),
-    open.map(plot),
-    S.removed && S.removed !== undone && removedRow(),
-    !empty && h("button", { type: "button", class: "line add", onclick: () => $("message").focus() }, icon(ICONS.plus, 22, { "stroke-width": 1.8 }), t("Add a task")),
+    gone && !hadIn("open", gone) && !hadIn("done", gone) && removedRow(),
+    listed("open", open, (task) => S.first?.task === task.id ? plot(task) : taskRow(task, `board:${task.id}`), gone),
+    !empty && (ui.typing ? adder(t("Add a task")) : h("button", { type: "button", class: "line add", "data-row": "adder", onclick: startTyping }, icon(ICONS.plus, 22, { "stroke-width": 1.8 }), t("Add a task"))),
     S.noticed.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, t("Still open in your notes and email")), S.noticed.map(looseRow)),
     waits.length > 0 && h("div", { class: "part" }, h("h3", { class: "soft" }, t("Waiting in your apps")), waits.map(dueRow)),
-    done.length > 0 && h("div", { class: "part finished" }, h("h3", { class: "soft" }, t("Finished")), few.map((t) => taskRow(t, `board:${t.id}`)),
+    (done.length > 0 || gone?.done) && h("div", { class: "part finished" }, h("h3", { class: "soft" }, t("Finished")), listed("done", few, (task) => taskRow(task, `board:${task.id}`), gone),
       few.length < done.length && link(t("Show all {n}", { n: done.length }), () => { ui.allDone = true; render(); })));
 }
 const lately = () => S.log.filter((e) => e.kind !== "watch").slice(-3).reverse(); // they know what they added themselves
@@ -889,7 +1021,7 @@ function side() {
     S.local && h("button", { type: "button", class: "pick add", onclick: () => { openPanel("folders"); pickFolders(FOLDERS.id); } }, icon(ICONS.plus, 20, { "stroke-width": 1.7 }), t("Add a folder")),
     h("button", { type: "button", class: "pick", onclick: () => openPanel("plugins") }, icon(ICONS.plug, 20, { "stroke-width": 1.7 }),
       h("span", {}, t("Plugins"), h("span", { class: wrong ? "mut late" : "mut" }, wrong ? wrong.trouble : on.map((a) => a.on ? a.name : t("{name} (off)", { name: a.name })).join(", ") || t("None connected yet"))), icon(ICONS.right, 16)),
-    lately().length > 0 && h("div", { class: "lately" }, h("header", {}, h("h2", { class: "soft" }, t("Lately")), link(t("See more"), () => say(t("What have you done lately?")))), lately().map((e) => h("div", {}, did(e), h("time", { class: "mut" }, dayName(e.at) === "Today" ? time(e.at) : dayName(e.at))))));
+    lately().length > 0 && h("div", { class: "lately" }, h("header", {}, h("h2", { class: "soft" }, t("Lately")), link(t("See more"), () => say(t("What have you done lately?")))), lately().map((e) => h("div", {}, did(e), h("time", { class: "mut" }, dayName(e.at) === t("Today") ? time(e.at) : dayName(e.at))))));
 }
 /** The language of the screen and of what Karma writes. */
 function languagePick() {
@@ -911,39 +1043,51 @@ function briefPick() {
 const panes = {};
 function pane(id, sources, make) {
   const sig = JSON.stringify(sources), now = panes[id];
-  if (now?.sig === sig) return;
-  const node = make(), at = now?.node.contains(document.activeElement) && document.activeElement;
-  // These redraw as a whole, so whoever is typing or using the keyboard in one keeps their place
-  const row = at && at.closest("[data-row]")?.dataset.row, inRow = (all) => [...((row && all.querySelector(`[data-row="${row}"]`)) || all).querySelectorAll("button, input, textarea")];
-  const was = at && inRow(now.node), select = at && [at.selectionStart, at.selectionEnd]; // both null where there is no text
+  if (now?.sig === sig || midWord(now?.node)) return;
+  const node = make(), focus = keepFocus(now?.node); // these redraw as a whole
   if (now) replace(now.node, node); else $(id).replaceChildren(node);
   panes[id] = { sig, node };
-  const same = at && inRow(node), next = same && same.length === was.length && same[was.indexOf(at)];
-  if (next && next.tagName === at.tagName) {
-    next.focus({ preventScroll: true });
-    if (at.matches("textarea, input[type=text]")) next.setSelectionRange(...select);
-  }
+  focus(node);
 }
 function spread() {
-  const wide = roomy.matches && S.started, own = (list) => Object.entries(list).filter(([k]) => k.startsWith("board:"));
+  const wide = roomy.matches && S.started, own = Object.entries(ui.open).filter(([k]) => k.startsWith("board:"));
   $("app").classList.toggle("wide", wide);
+  $("app").classList.toggle("tasks", onlyTasks());
+  if (onlyTasks()) $("board").setAttribute("role", "main"); else $("board").removeAttribute("role"); // the thread is, whenever it's there
+  $("views").hidden = roomy.matches || !S.started;
+  for (const [id, view, name] of [["to-chat", "chat", "Chat"], ["to-tasks", "tasks", "Tasks"]]) {
+    $(id).firstChild.textContent = t(name);
+    if (ui.view === view) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
+  }
+  $("waiting").hidden = !S.needs.length;
+  $("waiting").textContent = S.needs.length;
+  $("waiting").setAttribute("aria-label", many(S.needs.length, "One thing needs you", "{n} things need you"));
   $("app").classList.toggle("setting", settingUp());
   $("setup").hidden = !settingUp();
   $("composer").hidden = !S.started;
   if (settingUp()) drawSetup();
-  if (!wide) return;
-  undone ??= S.removed;
-  if (!S.removed) undone = fresh = "";
-  else if (S.removed !== undone && S.removed !== fresh) {
-    const name = fresh = S.removed;
-    setTimeout(() => { if (fresh === name) { undone = name; render(); } }, 30000);
+  const gone = S.removed?.id ?? "";
+  undone ??= gone;
+  if (!gone) undone = fresh = "";
+  else if (gone !== undone && gone !== fresh) {
+    fresh = gone;
+    const settle = () => { if (fresh !== gone) return; if (rowIn($("board"), "removed")?.matches(":hover, :focus-within")) return setTimeout(settle, 5000); undone = gone; render(); };
+    setTimeout(settle, 30000);
   }
-  pane("board", [new Date().toDateString(), S.tasks, S.removed !== undone && S.removed, S.busy, S.due, S.first, S.noticed, S.guide, S.guide === "tick" && S.brief, S.needs.map((m) => [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined]), ui.allDone, own(ui.open), own(ui.editing).map(([k, v]) => [k, v.length])], board);
+  if (!wide && !onlyTasks()) return;
+  pane("board", [new Date().toDateString(), S.tasks, gone !== undone && S.removed, S.busy, S.due, S.first, S.noticed, S.guide, S.guide === "tick" && S.brief, S.needs.map((m) => [m, S.suggestions[m.suggestion], ui.editing["s" + m.suggestion] === undefined, ui.lines[m.id]?.checks.length]), ui.allDone, ui.typing, own, editing("board:")], board);
+  const plan = S.needs.find((m) => m.kind === "draft" && !plansSeen.has(m.id)); // they just typed it, so it comes into view
+  if (plan && ready) rowIn($("board"), `need${plan.id}`)?.scrollIntoView({ block: "nearest", behavior: moves() ? "smooth" : "auto" });
+  for (const m of S.needs) plansSeen.add(m.id);
   if ($("now")) relabel($("now"), nowLine());
   $("board").classList.toggle("busy", !!S.doing);
   if (roomier.matches) pane("side", [S.folders, S.apps, S.local, lately()], side);
 }
+const plansSeen = new Set();
 for (const size of [roomy, roomier]) size.addEventListener("change", () => render(true));
+$("to-chat").onclick = () => look("chat");
+$("to-tasks").onclick = () => look("tasks");
+$("live").addEventListener("close", () => { if (panes.board) panes.board.sig = ""; render(); }); // a plan may have been changed on the card there
 let drawnOn = new Date().toDateString(); // the calendar moves on at midnight, even if nothing else happens
 setInterval(() => { if (drawnOn !== new Date().toDateString()) { drawnOn = new Date().toDateString(); render(); } }, 60000);
 
@@ -1018,6 +1162,36 @@ function stretch() {
 }
 stretch();
 
+/** Says why what they pressed did nothing, wherever on the screen they pressed it. Settings and the first steps say it themselves. */
+function drawToast() {
+  const quiet = panel.open || $("live").open || settingUp(), text = typeof ui.notice === "string" ? ui.notice : "";
+  const down = S.local ? t("Karma isn't running. Open it again to carry on.") : t("I can't reach your laptop. It may be asleep or offline.");
+  const show = quiet ? "" : offline ? (ui.failed ? `${t("That didn't go through.")} ${down}` : misses > 1 ? down : "") : text;
+  const sig = show && `${show}${offline ? ui.failed : ""}`;
+  if (drawToast.sig === sig) return;
+  drawToast.sig = sig;
+  $("toast").hidden = !show;
+  $("toast").replaceChildren(...(show ? [h("span", { class: "grow" }, show), !offline && cross(t("Dismiss"), () => notice(""))].filter(Boolean) : []));
+  if (show) glide($("toast"), { opacity: [0.2, 1], translate: ["0 -8px", "none"] }, { duration: 260 });
+}
+
+/* ---------- where the thread is ---------- */
+
+let settled = null, placed = -1, news = false; // the rows from before the last exchange, where the thread was last put, and whether something came that they haven't seen
+const below = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight;
+/** The way down, while there's more below. */
+function drawLatest() {
+  const far = below() > 120;
+  if (!far) news = false;
+  $("latest").hidden = !far;
+  $("latest").classList.toggle("news", news);
+  $("latest").lastChild.textContent = news ? t("New message") : "";
+}
+thread.addEventListener("scroll", drawLatest, { passive: true });
+new ResizeObserver(drawLatest).observe(thread);
+$("latest").append(icon(ICONS.down, 20), h("span"));
+$("latest").onclick = () => { following++; thread.scrollTo({ top: thread.scrollHeight, behavior: moves() ? "smooth" : "auto" }); };
+
 const drawn = new Map();
 function render(force = false) {
   if (!S) { if (offline) $("status").textContent = t("Can't reach Karma"); return; }
@@ -1027,38 +1201,58 @@ function render(force = false) {
   const rows = [];
   if (!S.started && !S.local) rows.push(...elsewhere().map(([key, node]) => [key, key, () => node]));
   const last = S.messages.at(-1)?.id;
-  for (const m of S.messages) rows.push([m.id, JSON.stringify(depends(m)), () => build(m)]);
+  for (const m of S.messages) rows.push([m.id, JSON.stringify([onBoard(m), depends(m)]), () => onBoard(m) ? pointer(m) : build(m), m.role === "user"]);
   if (S.started && !S.key && S.local) rows.push(["key", `key${S.rejected}`, () => keyAsk(t("I need your Sarvam API key to keep going."))]);
   if (!roomy.matches && !S.needs.length && ["work", "tick"].includes(S.guide)) rows.push(["guide", JSON.stringify([S.guide, S.tasks[0]?.id, S.brief]), () => h("div", {}, guide())]);
   if (S.writing) rows.push(["writing", `writing${S.writing.length}`, () => reply({ text: S.writing })]);
   else if (S.busy) rows.push(["busy", `busy${S.doing}`, () => h("div", { class: "note working" }, S.doing || t("Thinking"))]);
-  waiting().forEach((text, i) => rows.push([`q${i}`, text, () => h("div", { class: "me" }, h("span", {}, text))]));
-  if (offline && waiting().length) rows.push(["qn", "qn", () => h("div", { class: "note" }, t("I'll add this when your laptop is back."))]);
-  if (ui.notice && !panel.open && !settingUp()) rows.push(["notice", JSON.stringify(ui.notice), () => ui.notice.again ? h("div", { class: "karma" }, micCard(ui.notice)) : talk(ui.notice, null, true)]);
+  waiting().forEach((text, i) => rows.push([`q${i}`, text, () => h("div", { class: "me" }, h("span", {}, text)), true]));
+  if (offline && waiting().length) rows.push(["qn", "qn", () => h("div", { class: "note" }, S.local ? t("I'll read this once Karma is running again.") : t("I'll add this when your laptop is back."))]);
+  if (ui.notice?.again && !panel.open && !settingUp()) rows.push(["notice", JSON.stringify(ui.notice), () => h("div", { class: "karma" }, micCard(ui.notice))]);
   if (S.trouble && (S.key || !S.local)) rows.push(["trouble", S.trouble, () => talk(`${S.trouble} ${t("I'll keep trying.")}`, null, true)]);
 
+  // Whoever is at the end stays there, and whoever scrolled up to read is left alone, unless they just said something.
+  const answering = S.busy || S.writing || drawn.has("busy") || drawn.has("writing");
+  const here = below() < 40 || (answering && Math.abs(thread.scrollTop - placed) < 2), sent = rows.some(([key, , , mine]) => mine && !drawn.has(key));
+  const start = settled ? rows.find(([key, , , mine]) => !mine && !settled.has(key))?.[0] : last;
   const keep = new Set(rows.map(([key]) => key));
   const spots = new Map(moves() ? [...drawn].map(([key, { node }]) => [key, node.getBoundingClientRect()]) : []);
   for (const move of slides) move.cancel();
   slides.clear();
   const gone = [];
-  for (const [key, old] of drawn) if (!keep.has(key)) { gone.push(vanish(old.node, spots.get(key))); drawn.delete(key); }
+  for (const [key, old] of drawn) if (!keep.has(key)) {
+    if (keys && old.node.contains(document.activeElement)) $("message").focus({ preventScroll: true });
+    gone.push(vanish(old.node, spots.get(key)));
+    drawn.delete(key);
+  }
   let before = null, added = false;
   for (const [key, sig, make] of rows) {
     let now = drawn.get(key);
-    if (!now || now.sig !== sig || (force && now.sig !== sig)) {
-      const node = make();
+    if (!now || (now.sig !== sig && !midWord(now.node))) {
+      const node = make(), focus = keepFocus(now?.node);
       if (now) replace(now.node, node); else added = true;
       now = { sig, node };
       drawn.set(key, now);
+      focus(node);
     }
     const spot = before ? before.nextSibling : thread.firstChild;
     if (spot !== now.node) thread.insertBefore(now.node, spot);
     before = now.node;
   }
-  const end = before;
-  if (end && (added || render.last !== last)) follow(() => { thread.scrollTop = end.offsetTop + end.offsetHeight + 18 - thread.clientHeight; });
+  if (before && (sent || (here && (added || S.writing || render.last !== last)))) {
+    const end = rows.at(-1)[0];
+    follow(() => { // looked up each time, as a reply is drawn anew while it's written
+      const from = drawn.get(start)?.node, to = drawn.get(end)?.node;
+      if (!to?.isConnected || !thread.clientHeight) return;
+      const bottom = to.offsetTop + to.offsetHeight + 18 - thread.clientHeight;
+      thread.scrollTop = from ? Math.min(bottom, from.offsetTop - 28) : bottom; // what doesn't fit is read from its start
+      placed = thread.scrollTop;
+    });
+  } else if (added) news = true;
+  if (!S.busy && !S.writing) settled = keep;
   render.last = last;
+  drawToast();
+  drawLatest();
   gone.forEach((place) => place?.());
   settle(rows, spots);
 
@@ -1074,7 +1268,7 @@ function render(force = false) {
   for (const run of after) run();
 }
 /** Something to say at the end of the thread: words, or trouble with the microphone. */
-export function notice(what) { ui.notice = what; render(true); }
+export function notice(what) { if (what) look("chat"); ui.notice = what; render(true); }
 
 /* ---------- header and composer ---------- */
 

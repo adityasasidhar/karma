@@ -484,6 +484,16 @@ class Karma:
             else:
                 self.in_background(self.agent.reply, message)
 
+    def add(self, text):
+        """Something typed where only tasks go. It becomes a plan, whatever the chat would have made of it."""
+        text = str(text).strip()[:600]
+        if not text:
+            raise Problem(t("Tell me something you need to do."))
+        if not self.state["started"]:
+            raise Problem(t("Pick where I may look first, then we can start."))
+        self.note(text)
+        self.in_background(self.plan, text, None, True)
+
     def remember(self, fact, replaces=""):
         """Keep something about the user for later chats."""
         fact = " ".join(str(fact).split())[:self.MEMORY_LENGTH]
@@ -635,28 +645,41 @@ class Karma:
             raise Problem(t("That one isn't open any more."))
         self.plan(found["text"], found)
 
-    def plan(self, text, found=None):
-        """Ask Sarvam 105B what 'done' looks like, then let the user correct it. `found` is the loose end it began as, if any."""
+    def plan(self, text, found=None, sure=False):
+        """Ask Sarvam 105B what 'done' looks like, then let the user correct it. `found` is the loose end it began as, if any. `sure` means they said it's a task."""
         with self.at_work(t("Working out how to tell it's done")):
-            return self.make_plan(text, found)
+            return self.make_plan(text, found, sure)
 
-    def make_plan(self, text, found):
+    def places(self, text):
+        """Where proof of this could show up: the files that sound like it, anywhere, or a connected app."""
+        paths = [path for root in self.roots() for path in self.walk(root).files]
+        options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, paths)]
+        options.append({"path": "*", "label": t("Anywhere I can look")})
+        return options + [{"path": f"@{name}", "label": self.apps.all[name].name} for name in self.apps.on() if name in PLACES]
+
+    def places_for(self, task_id):
+        """The places a task on the list could look instead, with the one it has first."""
+        with self.lock:
+            task = self.task(task_id)
+            now, about = task["target"], " ".join([task["name"], task.get("asked", "")])
+            fixed = any(c.get("item") for c in task["checks"])  # an app gave this one, and only that app can say it's done
+        here = {"path": now, "label": t("Anywhere I can look") if now == "*" else self.label(now)}
+        return [here] + ([] if fixed else [o for o in self.places(about) if o["path"] != now])
+
+    def make_plan(self, text, found, sure):
         safe = judge.redact(text)
         self.store.log_sent("Sarvam 105B", "Your message", "To work out what done looks like", safe)
         connected = self.apps.on()
         prompt, schema = checks_request(connected)
         plan = sarvam.write_json(prompt, safe, "plan", schema)
         checks = wanted(text, plan.get("checks", []))
-        if not plan.get("is_task") and not found:
+        if not plan.get("is_task") and not found and not sure:
             if plan.get("about_karma"):
                 self.show_help()
             else:
                 self.say(t('I\'m best with things you need to get done. Tell me one and I\'ll watch for it, or ask "what can you do?"'))
             return
-        paths = [path for root in self.roots() for path in self.walk(root).files]
-        options = [{"path": p, "label": self.label(p)} for p in files.best_matches(text, paths)]
-        options.append({"path": "*", "label": t("Anywhere I can look")})
-        options += [{"path": f"@{name}", "label": self.apps.all[name].name} for name in connected if name in PLACES]
+        options = self.places(text)
         first = {"files": options[0]["path"], "anywhere": "*"}.get(plan.get("place", "files"), f"@{plan.get('place')}")
         if found and found["path"] in [o["path"] for o in options]:
             first = found["path"]
@@ -671,8 +694,7 @@ class Karma:
         checks = [c.strip()[:120] for c in checks if c.strip()][:8]
         if not checks:
             raise Problem(t("Add at least one check, so I know what to look for."))
-        if target != "*" and not self.root_of(target) and target.removeprefix("@") not in self.apps.on():
-            raise Problem(t("I'm not allowed to look there."))
+        self.allow(target)
         with self.lock:
             draft = next((m for m in self.state["messages"] if m["id"] == message_id and m.get("kind") == "draft"), None)
             if not draft:
@@ -682,9 +704,20 @@ class Karma:
                 task["asked"] = draft.get("asked", "")
             self.set_due(task, draft.get("due") or 0 if due is None else due)
             draft.update(kind="task", text="", task=task["id"])
+            self.close_plan(message_id)
             self.ahead.hush(draft.get("noticed"))
             self.log("watch", task["name"], task)
             self.say(t("I'm watching for it. You don't need to tell me when you're done.") + (" " + t("It's due {when}, and I'll remind you before then.", when=due_label(task["due"])) if task["due"] and task["reminded"] < 2 else ""))
+
+    def allow(self, target):
+        """Refuse a place that isn't anywhere, in a folder that's on, or an app that's on."""
+        if target != "*" and not self.root_of(target) and target.removeprefix("@") not in self.apps.on():
+            raise Problem(t("I'm not allowed to look there."))
+
+    def close_plan(self, message_id):
+        """A plan was agreed to, changed or dropped, so the question the chat asked about it goes too."""
+        with self.lock:
+            self.state["messages"] = [m for m in self.state["messages"] if m.get("about") != message_id]
 
     def set_due(self, task, due):
         """`due` is a time, or 0 for none. What's already close needs no reminder: the user just typed it."""
@@ -702,6 +735,7 @@ class Karma:
                 raise Problem(t("Add at least one check, so I know what to look for."))
             options = sorted(draft["options"], key=lambda o: o["path"] != target)  # the chosen place first
             self.state["messages"].remove(draft)
+            self.close_plan(message_id)
             self.say(t("Here's what I'll look for now."), kind="draft", name=(str(name or "").strip() or draft["name"])[:80], checks=checks, options=options, asked=draft.get("asked", ""),
                      due=draft.get("due", 0), noticed=draft.get("noticed"))
 
@@ -711,6 +745,7 @@ class Karma:
                 if message["id"] == message_id:
                     self.ahead.hush(message.get("noticed"))
             self.state["messages"] = [m for m in self.state["messages"] if m["id"] != message_id]
+            self.close_plan(message_id)
             self.say(t("Okay, I won't track that."))
 
     def new_check(self, text):
@@ -724,9 +759,15 @@ class Karma:
         if not files.show(path):
             raise Problem(t("I couldn't open {name}.", name=os.path.basename(path)))
 
-    def edit_checks(self, task_id, checks, due=None):
+    def edit_task(self, task_id, checks, due=None, name=None, target=None):
+        """Change a task. What's left out stays as it is."""
         with self.lock:
             task = self.task(task_id)
+            moved = target is not None and target != task["target"]
+            if moved:
+                self.allow(target)
+                if any(c.get("item") for c in task["checks"]):
+                    raise Problem(t("I'm not allowed to look there."))
             old = {c["id"]: c for c in task["checks"]}
             kept = []
             for item in checks[:8]:
@@ -738,8 +779,16 @@ class Karma:
             if not kept:
                 raise Problem(t("A task needs at least one check."))
             task["checks"], task["judged"] = kept, ""
+            name = str(name or "").strip()[:80]
+            if name and name != task["name"]:
+                task["name"] = name
+                task.pop("asked", None)  # the new name says it better than what they typed at first
             if due is not None:
                 self.set_due(task, due)
+            if moved:  # what's already in the new place isn't new work
+                task["target"], task["moved"] = target, time.time()
+                self.store.forget(task["id"])
+                self.baseline(task)
 
     def flip(self, task_id, check_id):
         """The user overrules Karma, in either direction."""
@@ -833,7 +882,7 @@ class Karma:
     def done_in_apps(self, task):
         """What the user did in connected apps since this task began, as far as it may matter for it."""
         with self.lock:
-            found = [e for name in self.apps.on() if task["target"] in ("*", f"@{name}") for e in self.state["apps"][name]["events"] if e["at"] >= task["created"]]
+            found = [e for name in self.apps.on() if task["target"] in ("*", f"@{name}") for e in self.state["apps"][name]["events"] if e["at"] >= self.since(task)]
             if task["target"] == "*":  # most email, and much else, has nothing to do with the task, so that stays here
                 about = self.about(task) - {"email", "emailed", "mail", "send", "sent", "subject", "attached", "gmail", "com",
                                             "edited", "page", "notion", "google", "drive", "document", "completed", "todoist"}
@@ -854,6 +903,11 @@ class Karma:
                 break
             chosen.append(e)
         return chosen
+
+    @staticmethod
+    def since(task):
+        """When work began to count: once the task was added, or sent to look somewhere else."""
+        return task.get("moved", task["created"])
 
     def baseline(self, task):
         """Remember how things look now, so only work done from here on counts."""
@@ -931,7 +985,7 @@ class Karma:
             if old:
                 return old[:2] != now[path]
             # An old file that a full folder had no room for until now isn't new work.
-            return task["target"] != "*" or now[path][0] / 1e9 >= task["created"] or any(inside(path, root) for root in known)
+            return task["target"] != "*" or now[path][0] / 1e9 >= self.since(task) or any(inside(path, root) for root in known)
 
         def show(name, at, change, body=""):
             parts.append((len(wanted & files.words(f"{name} {change}")), at, change, body))
@@ -971,7 +1025,7 @@ class Karma:
             changes.append({"path": path, "name": self.label(path), "added": [], "binary": False, "at": time.time(), "note": t("Deleted")})
         for repo in repos:
             head = task["heads"].get(repo, "")
-            made = files.git_head(repo) != head and files.commits_since(repo, head, task["created"])
+            made = files.git_head(repo) != head and files.commits_since(repo, head, self.since(task))
             if made:
                 commits.append(judge.show_commits(os.path.basename(repo), made))
                 changes.append({"path": repo, "name": "commit " + made.split()[0], "added": made.splitlines(), "binary": False, "at": time.time()})
@@ -1049,6 +1103,7 @@ class Karma:
                 self.offer(task)
 
     def judge_task(self, task, mark):
+        place = task["target"]
         evidence, changes = self.evidence(task)
         with self.lock:
             unmet = [c for c in task["checks"] if not c["met"]]
@@ -1069,7 +1124,7 @@ class Karma:
         sure = {c["id"]: {"probability": 1.0, "action": "tick"} for c in unmet if c.get("item") in settled}
         results = [judged.get(c["id"]) or sure.get(c["id"]) or {"probability": 0.0, "action": "watch"} for c in unmet]
         with self.lock:
-            if task not in self.state["tasks"]:
+            if task not in self.state["tasks"] or task["target"] != place:  # deleted or moved meanwhile, so this is no proof any more
                 return
             task["judged"], task["changed_at"] = mark, time.time()
             ticked, news = [], None
@@ -1398,7 +1453,7 @@ class Karma:
                         for d in self.apps.due()[:20]],
                 "tasks": tasks, "messages": self.state["messages"][-80:],
                 "suggestions": suggestions, "notify": {"able": notify.able(), "on": self.state["notify"]},
-                "removed": removed["task"]["name"] if removed else "",
+                "removed": {"id": removed["task"]["id"], "name": removed["task"]["name"], "done": all(c["met"] for c in removed["task"]["checks"])} if removed else None,
                 "doing": self.doing[-1] if self.doing else "", "writing": self.writing, "memory": self.state["memory"], "log": self.state["log"][-40:], "needs": self.ahead.needs(), "first": self.ahead.first(),
                 "noticed": [{"id": n["id"], "text": n["text"], "where": n["where"], "when": day(n["due"]) if n["due"] else "", "late": 0 < n["due"] < time.time()} for n in self.ahead.loose()],
                 "brief": self.state["brief"], "guide": self.guide(),

@@ -163,6 +163,21 @@ class Hub(Connected):
         self.assertRegex(task["checks"][0]["proof"], r'^GitHub: merged pull request #12 "Parser rewrite" in asha/orbit, \d')
         self.assertNotIn("Opened", self.judged()[0])  # that was before the task
 
+    def test_a_task_sent_to_an_app_later_counts_only_what_comes_after(self):
+        self.join("github")
+        task = self.add(["Parser rewrite"], str(self.resume))
+        task["created"] -= 3600
+        for place in ("@github", "*"):
+            with self.subTest(place):
+                Web.github = {"prs": [pull(12, "Parser rewrite", time.time() - 900, time.time() - 600, "SUCCESS")]}
+                self.look("github")
+                self.karma.edit_task(task["id"], task["checks"], target=place)
+                self.look("github")
+                self.assertFalse(task["checks"][0]["met"])  # merged before Karma was told to look there
+        Web.github = {"prs": [pull(13, "Parser rewrite", time.time() + 1, time.time() + 2, "SUCCESS")]}
+        self.look("github")
+        self.assertTrue(task["checks"][0]["met"])
+
     def test_reviews_pushes_and_test_results_count(self):
         self.join("github")
         self.add(["Nothing like it"], "*")

@@ -253,13 +253,13 @@ class Ahead:
     # ---------- what needs the user, and what to do first ----------
 
     def needs(self):
-        """What waits for an answer from the user: questions first, then drafts."""
+        """What waits for an answer from the user: plans first, as nothing is watched until they're agreed to, then questions, then drafts."""
         karma, state = self.karma, self.karma.state
         open_checks = {c["id"] for t in state["tasks"] for c in t["checks"] if not c["met"]}
         asked = [m for m in state["messages"] if m.get("kind") == "ask" and not m.get("answer") and m["check"] in open_checks]
         drafted = [m for m in state["messages"] if m.get("kind") == "suggestion" and state["suggestions"].get(m["suggestion"], {}).get("status") == "open"
                    and not karma.settled(state["suggestions"][m["suggestion"]])]
-        return asked + drafted
+        return [m for m in state["messages"] if m.get("kind") == "draft"] + asked + drafted
 
     def first(self):
         """The one thing to start with, and why. None when nothing is open."""

@@ -394,41 +394,54 @@ class Typed(Agent):
         return talk
 
     def reply(self, message):
-        with self.turns, self.karma.at_work("Thinking"):
+        with self.turns:
+            try:
+                said, extra = self.work_out(message)
+            except BaseException:
+                self.karma.typing("")
+                raise
+            with self.karma.lock:  # the reply takes the place of what was being written in one go, so the screen never shows neither
+                self.karma.say(said, **extra)
+                self.karma.typing("")
+
+    def work_out(self, message):
+        """What to answer, after doing what the model asked for."""
+        with self.karma.at_work(t("Thinking")):
             talk = self.history(message)
             system = f"{self.style()}\n\n{judge.redact(self.facts())}"
             sent = self.karma.store.log_sent("Sarvam 105B", "Your message", "To reply to you", system + "".join(f"\n\n{m['role']}: {m['content']}" for m in talk))
             turn = SimpleNamespace(asked=message["text"], began=time.time(), cut=threading.Event(), acted=False, planned=False)
-            results = []
-            try:
-                for step in range(MAX_STEPS):
-                    text, calls, shown = "", [], 0.0
-                    for kind, value in self.model.stream([{"role": "system", "content": system}, *talk], self.tools() if step < MAX_STEPS - 1 else None):
-                        if kind == "calls":
-                            calls = value
-                            continue
-                        text += value
-                        if time.monotonic() - shown > 0.15:
-                            shown = time.monotonic()
-                            self.karma.typing(text)
-                    if not calls:
-                        break
-                    self.karma.typing("")
-                    talk.append({"role": "assistant", "content": text, "tool_calls": calls})
-                    for call in calls:
-                        results.append(judge.redact(self.act(turn, call)))
-                        talk.append({"role": "tool", "tool_call_id": call["id"], "content": results[-1]})
-                        self.karma.store.add_to_sent(sent, f"\n\ntool: {results[-1]}")
-            finally:
+            results, used = [], set()
+            for step in range(MAX_STEPS):
+                text, calls, shown = "", [], 0.0
+                for kind, value in self.model.stream([{"role": "system", "content": system}, *talk], self.tools() if step < MAX_STEPS - 1 else None):
+                    if kind == "calls":
+                        calls = value
+                        continue
+                    text += value
+                    if time.monotonic() - shown > 0.15:
+                        shown = time.monotonic()
+                        self.karma.typing(text)
+                if not calls:
+                    break
                 self.karma.typing("")
+                talk.append({"role": "assistant", "content": text, "tool_calls": calls})
+                for call in calls:
+                    used.add(call["function"]["name"])
+                    results.append(judge.redact(self.act(turn, call)))
+                    talk.append({"role": "tool", "tool_call_id": call["id"], "content": results[-1]})
+                    self.karma.store.add_to_sent(sent, f"\n\ntool: {results[-1]}")
             said, extra = text.strip(), {}
             if said:
                 sources = getattr(turn, "pages", []) or getattr(turn, "results", [])[:3]
                 extra = {"rich": True}
                 if sources:
                     extra["sources"] = list({s["url"]: {"title": s["title"], "url": s["url"]} for s in sources}.values())
+                plan = self.plan()
+                if plan and plan["at"] >= turn.began and used <= {"plan_task", "change_plan"} and len(said) <= 300 and said.endswith("?"):
+                    extra["about"] = plan["id"]  # only asks whether the plan is right, so it goes once that's settled
             elif getattr(turn, "web", False):
                 said = t("I looked it up but couldn't put an answer together. Try asking again.")
             else:
                 said = results[-1] if results else t("I didn't get that. Try saying it another way.")
-            self.karma.say(said, **extra)
+            return said, extra

@@ -6,8 +6,8 @@ Karma is a local to-do app that watches the folders and apps the user chooses an
 
 ## Constraints
 
-- Python 3.14+ and the standard library only. No runtime or test dependencies, and no build step: `karma/web/` is plain HTML, CSS and JavaScript. No linter is configured.
-- CI runs the tests on Linux, macOS and Windows (3.14 and latest 3.x), so paths, line endings, clock resolution and file locking must work on all three.
+- Python 3.11+ and the standard library only. No runtime or test dependencies, and no build step: `karma/web/` is plain HTML, CSS and JavaScript. No linter is configured.
+- CI runs the tests on Linux, macOS and Windows (3.11, 3.14 and latest 3.x), so paths, line endings, clock resolution and file locking must work on all three.
 - The server sends `Content-Security-Policy: default-src 'self'`, so the web page can't use inline scripts or anything from a CDN.
 
 ## Commands
@@ -43,7 +43,7 @@ One process: `__main__.py` builds a `store.Store`, an `engine.Karma` and the web
 
 **Threads.** The watch loop (`Karma.run`), one poller per app, HTTP request threads and background jobs share that state. Change it under `karma.lock`, and call `karma.touch()` afterwards: it saves, bumps `version` and wakes the screen. Don't hold the lock across network calls.
 
-**Screen.** `web/app.js` long-polls `GET /api/state` (which returns `Karma.view()`) and sends every change as `POST /api/do` with an `action`, dispatched in `server.py`. The chat is data: the engine appends messages whose `kind` (`draft`, `ask`, `suggestion`, ...) picks the card the page draws. Actions that only the laptop may do are listed at the top of `Handler.act`.
+**Screen.** `web/app.js` long-polls `GET /api/state` (which returns `Karma.view()`) and sends every change as `POST /api/do` with an `action`, dispatched in `server.py`. The chat is data: the engine appends messages whose `kind` (`draft`, `ask`, `suggestion`, ...) picks the card the page draws. Actions that only the laptop may do are listed at the top of `Handler.act`. What waits for an answer (`Ahead.needs`) is answered on the board; on a wide screen the thread only points there, so no question has two sets of buttons.
 
 **Ticking.** `Karma.look` notices that a task's files, commits or app events changed and then went quiet → `evidence` diffs against the baseline and redacts → `judge.py` asks Prism for a probability per check → tick, ask or keep watching. A check that came from an app (`item`) is ticked on the app's word, without a model. Much of the engine exists to prevent false ticks (renames and copies, Karma's own drafts, unfilled `[YOUR ...]` gaps, folders added later), so treat those paths as load-bearing.
 

@@ -10,7 +10,7 @@ Tell Karma what you need to do, then just do it.<br>
 It watches the folders and apps you choose, notices when the work is finished, ticks it off and shows you the proof.
 
 [![Tests](https://github.com/adityasasidhar/karma/actions/workflows/tests.yml/badge.svg)](https://github.com/adityasasidhar/karma/actions/workflows/tests.yml)
-![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-3776AB?logo=python&logoColor=white)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![No dependencies](https://img.shields.io/badge/dependencies-none-17734a)
 ![Linux, macOS, Windows](https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-1f1b4d)
 ![Powered by Sarvam](https://img.shields.io/badge/powered%20by-Sarvam-F47A1F)
@@ -42,7 +42,7 @@ Keeping a to-do list is a chore of its own. You finish something, forget to tick
 
 ## Quick start
 
-You need **Python 3.14 or newer** and a **[Sarvam API key](https://indus.sarvam.ai/)**. There is nothing else to install.
+You need **Python 3.11 or newer** and a **[Sarvam API key](https://indus.sarvam.ai/)**. There is nothing else to install.
 
 ```bash
 git clone https://github.com/adityasasidhar/karma && cd karma
@@ -64,7 +64,7 @@ Karma opens in its own window if you have Chrome, Chromium, Edge or Brave, and i
 
 If you close the window halfway, you carry on where you left off. After that, Karma shows you what to do next until it has ticked something off for you, and then it gets out of the way.
 
-A computer-size window shows the places Karma looks, your whole list with its proof, and the conversation side by side. What needs your answer is always at the top. Just start typing to add a task. Make the window narrow, or open Karma on a phone, and only the conversation stays.
+A computer-size window shows the places Karma looks, your list and the conversation side by side. What needs your answer is always at the top of the list: a plan to agree to, a question or a draft. Below it is the task to start with, in full, and the others open with a click. Just start typing to add a task, or press **Add a task** to skip the chat. In a narrow window or on a phone, you switch between **Chat** and **Tasks**.
 
 ### Make it a desktop app
 
@@ -117,11 +117,13 @@ flowchart TD
     H --> D
 ```
 
-1. **You add a task.** Sarvam 105B turns it into one to four checks, such as *"Shows the new job title"*. Correct them if you like, and pick a file or let Karma look anywhere you allowed.
+1. **You add a task.** Sarvam 105B turns it into one to four checks, such as *"Shows the new job title"*. Correct them if you like, and pick a file or let Karma look anywhere you allowed. Karma starts watching when you press **Looks right**, and until then the plan waits at the top of your list.
 2. **Karma takes a baseline,** so only work done from now on counts.
 3. **You work.** A few seconds after you stop saving, Karma collects what changed, including new commits in any git repository inside those folders. Files that have to do with the task go first, so a busy folder doesn't bury them.
 4. **Prism judges each check** against the change and the file as it is now, and returns a probability. At 90% or more Karma ticks it, from 50% it asks you, and below that it keeps watching. Prism is also asked what could be wrong with a tick, such as something still left to do. A doubt turns a tick into a question, and a question into waiting. A desktop notification tells you, even when Karma's window is closed.
 5. **Something missing?** Sarvam 105B drafts it, leaving gaps like `[YOUR DATES]` for facts it doesn't have. Nothing is written to your file until you tap **Add**, or clearly say yes in live mode, and **Undo** puts it back. A line doesn't count until its gaps are filled, and Karma never ticks a check because of words it wrote itself: it asks you, unless you changed them. Suggestions come one at a time.
+
+**Edit** changes a task's name, its checks, where Karma looks or when it's due. If you send it to look somewhere else, what's already there doesn't count. **Delete** leaves an **Undo** where the task was.
 
 Got one wrong? Tap **That's wrong**. If you answer a question with **Not yet**, Karma leaves it alone for at least an hour, and then asks again only with a better reason. To add a folder, switch one off or turn off notifications, open **Settings** behind the three dots. Files that were already in a new folder don't count as work, and neither does renaming or copying a file.
 

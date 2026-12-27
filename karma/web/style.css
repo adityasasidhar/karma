@@ -17,8 +17,7 @@
   --div: #2b303e; --box: #1b1f2a; --line: #787d93; --pause: rgba(255, 255, 255, .1); --mic: #4a3a26; --done: #17734a; --shadow: none; --need: rgba(247, 169, 59, .11); --late: #ff9b85; --tag: #ffb765; --sheet: #171b27; --veil: rgba(6, 7, 12, .6);
 }
 
-* { box-sizing: border-box; scrollbar-width: none; }  /* everything still scrolls, without a bar */
-::-webkit-scrollbar { display: none; }  /* Safari before 18.2 */
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--line) 60%, transparent) transparent; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; background: #fff; }
 :root[data-theme="dark"] body, :root[data-theme="dark"] { background: #10131b; }
@@ -49,6 +48,7 @@ h1 { margin: 0; font: 600 24px/1 Eczar, serif; padding-top: 3px; }
 #thread::before { content: ""; flex: 1 1 0; }
 .karma { font-size: 18px; }
 .karma p { margin: 0; max-width: 33ch; overflow-wrap: anywhere; }
+.karma > .link { align-self: start; margin: -8px 0 -8px -4px; text-align: left; }
 .karma.error p { color: var(--mut); }
 .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .card.memo { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 18px; font-size: 16.5px; }
@@ -93,10 +93,12 @@ h1 { margin: 0; font: 600 24px/1 Eczar, serif; padding-top: 3px; }
 .head[aria-expanded="true"] svg.turn { transform: rotate(180deg); }
 .body { padding: 0 18px 16px; display: flex; flex-direction: column; gap: 12px; }
 .check { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 2px 12px; }
-.check > div { overflow-wrap: anywhere; }
-.check b { display: block; font-weight: 500; }
-.check .mut { font-size: 15px; }
-.check .glass { align-self: start; min-width: 108px; margin-top: -5px; }
+.check > div { display: contents; overflow-wrap: anywhere; } /* so the proof runs on under the button */
+.check b { grid-area: 1 / 2; font-weight: 500; }
+.check .mut { grid-area: 2 / 2 / 3 / -1; font-size: 15px; }
+.check .glass { grid-area: 1 / 3; align-self: start; margin-top: -5px; }
+.naming .words { width: calc(100% + 20px); margin: 0 -10px; font-size: 18.5px; font-weight: 600; background: color-mix(in srgb, var(--soft) 60%, transparent); }
+.more { padding: 4px 18px; }
 .words { display: block; width: 100%; min-width: 0; padding: 7px 10px 4px; border: 0; border-radius: 12px; background: transparent; line-height: 1.35; resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; transition: background-color .2s; }
 .words::placeholder { color: var(--mut); }
 .words:focus { outline: none; background: var(--soft); }
@@ -116,6 +118,7 @@ h1 { margin: 0; font: 600 24px/1 Eczar, serif; padding-top: 3px; }
 .where > * { flex: none; }
 .where > span { margin-left: 4px; }
 .where select { flex: 1 1 0; min-width: 0; height: 48px; padding: 3px 0 0; border: 0; border-radius: 12px; appearance: none; background: transparent; color: var(--ink); font-weight: 500; text-align: right; text-align-last: right; text-overflow: ellipsis; cursor: pointer; }
+.where select:disabled { opacity: 1; color: var(--mut); cursor: default; }
 .where input[type="date"] { flex: 1 1 0; min-width: 0; height: 48px; padding: 3px 0 0; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font-weight: 500; text-align: right; cursor: pointer; }
 .where input::-webkit-datetime-edit { display: flex; justify-content: flex-end; }
 .where input::-webkit-calendar-picker-indicator { display: none; }
@@ -168,7 +171,33 @@ input[type="checkbox"].switch:checked { --knob: var(--on-main); background-color
 .sent time { flex: none; }
 pre { margin: 0 0 12px; padding: 12px 14px; max-height: 260px; overflow: auto; border-radius: 14px; background: var(--box); font: 13.5px/1.5 ui-monospace, "JetBrains Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-#composer { flex: none; width: calc(100% - 36px); max-width: 620px; margin: 2px auto 20px; margin-bottom: max(20px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 6px; border-radius: 999px; background: var(--box); transition: box-shadow .15s; }
+/* On a phone, the thread or the list */
+#views { flex: none; width: min(320px, calc(100% - 44px)); margin: 8px auto 0; padding: 3px; border-radius: 999px; background: var(--pause); display: flex; }
+#views button { flex: 1 1 0; min-height: 40px; padding: 2px 14px 0; border: 0; border-radius: 999px; background: transparent; font-size: 15.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px; }
+#views [aria-current] { background: var(--sheet); box-shadow: 0 1px 5px rgba(50, 45, 130, .2); }
+#waiting { min-width: 21px; height: 21px; margin-top: -2px; padding: 1px 6px 0; border-radius: 999px; background: var(--main); color: var(--on-main); font-size: 13.5px; line-height: 21px; font-weight: 600; }
+#app.tasks #thread { display: none; }
+#board { scroll-padding: 24px 0 40px; }
+.sheet h2:focus { outline: none; }
+@media (max-height: 479px) { /* on its side there's no height to spare, so they take the title's place */
+  #app { position: relative; }
+  #views { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 50%; margin: 0; transform: translateX(-50%); }
+  #views:not([hidden]) ~ #composer { margin-bottom: 10px; }
+  header:has(~ #views:not([hidden])) h1 { opacity: 0; } /* still the page's heading for a screen reader */
+  header:has(~ #views:not([hidden])) #places { visibility: hidden; }
+}
+#app.tasks #board { display: block; flex: 1 1 0; min-height: 0; margin: 12px 0 10px; overflow-y: auto; background: var(--sheet); container-type: inline-size; }
+
+/* What went wrong with the last thing they pressed */
+#toast { flex: none; align-self: center; width: fit-content; max-width: min(620px, calc(100% - 36px)); margin: 8px auto 0; padding: 12px 20px 10px; border-radius: 22px; background: var(--main); color: var(--on-main); font-size: 16px; display: flex; align-items: center; gap: 4px; }
+#toast .icon { flex: none; margin: -10px -14px -8px 0; }
+.wide #toast { position: fixed; z-index: 4; top: 20px; left: 50%; max-width: min(620px, calc(100vw - 60px)); margin: 0; transform: translateX(-50%); box-shadow: 0 10px 34px rgba(20, 16, 60, .3); }
+
+#latest { position: absolute; bottom: calc(100% + 10px); left: 50%; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--sheet); box-shadow: 0 4px 18px rgba(20, 16, 60, .25); display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 15.5px; font-weight: 500; transform: translateX(-50%); }
+#latest span:empty { display: none; }
+#latest.news { padding-right: 18px; background: var(--main); color: var(--on-main); }
+
+#composer { position: relative; flex: none; width: calc(100% - 36px); max-width: 620px; margin: 2px auto 20px; margin-bottom: max(20px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 6px; border-radius: 999px; background: var(--box); transition: box-shadow .15s; }
 #composer:focus-within { box-shadow: inset 0 0 0 1.5px var(--line); }
 #message { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 3px 14px 0; border: 0; outline: none; background: transparent; }
 #message::placeholder { color: inherit; opacity: .68; }
@@ -195,7 +224,7 @@ pre { margin: 0 0 12px; padding: 12px 14px; max-height: 260px; overflow: auto; b
 #side, #board { display: none; }
 .wide, .setting { --sky: radial-gradient(70% 420px at 50% 0, #ffb57a 0%, rgba(255, 196, 150, .5) 42%, rgba(255, 220, 190, 0) 100%), linear-gradient(#c6cfff 0, #e9ecff 460px, #e4e8ff); }
 :root[data-theme="dark"] :is(.wide, .setting) { --sky: radial-gradient(70% 420px at 50% 0, #6e3d22 0%, rgba(92, 50, 62, .65) 40%, rgba(52, 40, 88, 0) 100%), linear-gradient(#20234e 0, #10131b 520px); }
-#app.wide { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 460px) minmax(390px, 1fr); column-gap: 26px; padding-inline: 26px; background: var(--sky); }
+#app.wide { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(420px, 1.15fr) minmax(370px, 1fr); column-gap: 26px; padding-inline: 26px; background: var(--sky); }
 .wide header { grid-area: 1 / 1; padding-inline: 4px; }
 .wide #board { grid-area: 2 / 1 / 4 / 2; }
 .wide #thread { grid-area: 1 / 2 / 3 / 3; padding-inline: 4px; }
@@ -241,6 +270,11 @@ pre { margin: 0 0 12px; padding: 12px 14px; max-height: 260px; overflow: auto; b
 .need > b { font-size: 17.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .need > .row { margin-top: 10px; }
 .need .pill:not(.main) { background: var(--pause); }
+.need.plan > * { margin-inline: 0; }
+.need.plan > .head { margin-top: 10px; padding: 0 0 8px; }
+.need.plan .add, .need.plan .where, .need.plan .line { border-color: color-mix(in srgb, var(--line) 30%, transparent); }
+.need.plan .words:focus { background: var(--pause); }
+.about .plan { padding-bottom: 0; }
 .need .draftline { margin-top: 4px; }
 .seen { overflow-wrap: anywhere; }
 .sheet h3.soft.gap { margin: 32px 0 -8px; }
@@ -251,34 +285,25 @@ pre { margin: 0 0 12px; padding: 12px 14px; max-height: 260px; overflow: auto; b
 .sheet h3.soft, .places h2.soft { margin: 0 0 6px; font-size: 15.5px; font-weight: 600; color: var(--mut); }
 .plot { padding: 28px 0 22px; display: flex; gap: 26px; }
 .sheet h2 + .plot { padding-top: 24px; }
-.plot + .plot { border-top: 1px solid var(--div); }
+.plot + .task { border-top: 1px solid var(--div); }
 .plot > svg { flex: none; margin: -4px 0 0 -8px; }
 .about { flex: 1 1 0; min-width: 0; }
 .about .check { margin-top: 14px; }
 .about .checks { margin-top: 10px; }
 .about > .row { margin-top: 14px; }
 .foot { min-height: 34px; margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.sheet > .task { padding-inline: 0; }
+.sheet .task.pad { padding-inline: 0; }
 .part { margin-top: 30px; }
-.finished .head { padding: 9px 12px 9px 0; border-radius: 16px; }
-.finished .head > svg:first-child { width: 42px; height: 42px; }
-.finished .head b { font-size: 17px; }
-.finished .body { padding: 4px 0 18px 56px; }
+.sheet .task > .head { padding: 11px 6px 11px 0; border-radius: 16px; }
+.sheet .task > .head > svg:first-child { width: 42px; height: 42px; }
+.sheet .task .head b { font-size: 17px; }
+.sheet .task > .body { padding: 4px 0 20px 56px; }
+.sheet > p + .task, .sheet > .guide + .task { margin-top: 18px; }
 .finished .task + .task { border-top: 0; }
-@container (max-width: 560px) { .sheet { --edge: 24px; padding-block: 28px; } .plot { gap: 16px; } .plot > svg { width: 64px; height: 64px; } }
-@media (hover: hover) {
-  .plot .glass { opacity: 0; }
-  .plot:hover .glass:enabled, .plot:focus-within .glass:enabled { opacity: 1; }
-  .plot:hover .glass:disabled { opacity: .5; }
-  @container (max-width: 780px) { /* no room for both, so the buttons take the line's place */
-    .foot { display: grid; }
-    .foot > * { grid-area: 1 / 1; }
-    .foot > .mut { transition: opacity .2s; }
-    .plot:hover .foot > .mut, .plot:focus-within .foot > .mut { opacity: 0; }
-  }
-}
+@container (max-width: 600px) { .sheet { --edge: 26px; padding-block: 28px; } .plot { gap: 14px; } .plot > svg { width: 52px; height: 52px; margin-left: -6px; } }
+@container (max-width: 440px) { .sheet { --edge: 20px; } .plot > svg { display: none; } .sheet .task > .body { padding-left: 0; } .top { gap: 20px; } }
 @media (min-width: 1140px) {
-  #app.wide { grid-template-columns: 236px clamp(420px, 32vw, 620px) minmax(0, 1fr); }
+  #app.wide { grid-template-columns: 236px minmax(420px, 1.25fr) minmax(340px, 1fr); }
   .wide header { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding-top: 26px; }
   .wide .brand { display: contents; }
   .wide h1 { grid-area: 1 / 1; font-size: 34px; }
@@ -358,10 +383,10 @@ pre { margin: 0 0 12px; padding: 12px 14px; max-height: 260px; overflow: auto; b
 }
 
 /* What to do next, for someone new */
-.first { max-width: 560px; margin-top: 22px; display: flex; gap: 8px; }
-.first .field { flex: 1 1 auto; }
-.first .pill { flex: none; }
-.first + .row { margin-top: 12px; }
+.adder { max-width: 560px; margin-top: 22px; display: flex; gap: 8px; }
+.adder .field { flex: 1 1 auto; }
+.adder .pill { flex: none; }
+.adder + .row { margin-top: 12px; }
 .card.guide { margin-top: 22px; padding: 17px 6px 17px 16px; border-radius: 22px; background: var(--soft); box-shadow: none; display: flex; align-items: flex-start; gap: 13px; }
 .guide > svg { flex: none; }
 .guide .pill { background: var(--pause); }

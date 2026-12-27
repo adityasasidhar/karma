@@ -127,12 +127,12 @@ class Proactive(Base):
         self.karma.confirm(draft["id"], draft["name"], draft["checks"], "*")
         task = self.karma.state["tasks"][-1]
         self.assertIn("It's due tomorrow", self.karma.state["messages"][-1]["text"])
-        self.karma.edit_checks(task["id"], task["checks"], ahead.from_day(str(date.today() - timedelta(1))))
+        self.karma.edit_task(task["id"], task["checks"], ahead.from_day(str(date.today() - timedelta(1))))
         view = self.karma.view()["tasks"][0]
         self.assertEqual((view["status"], view["late"]), ("Was due yesterday", True))
-        self.karma.edit_checks(task["id"], task["checks"])  # leaving the date out leaves it alone
+        self.karma.edit_task(task["id"], task["checks"])  # leaving the date out leaves it alone
         self.assertTrue(task["due"])
-        self.karma.edit_checks(task["id"], task["checks"], 0)
+        self.karma.edit_task(task["id"], task["checks"], 0)
         self.assertEqual(self.karma.view()["tasks"][0]["status"], "Watching")
 
     def test_the_brief(self):

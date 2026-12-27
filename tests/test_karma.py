@@ -269,6 +269,125 @@ class Flow(Base):
         self.assertEqual(self.karma.state["messages"][-2]["kind"], "draft")  # the card, then what it says about it
 
 
+class Adding(Base):
+    """What's typed where only tasks go."""
+
+    def draft(self):
+        return next((m for m in self.karma.state["messages"] if m.get("kind") == "draft"), None)
+
+    def test_it_makes_a_plan_without_the_chat_model(self):
+        fake_sarvam.Fake.chats.clear()
+        self.karma.add("  Update my resume by tomorrow ")
+        self.wait_until_idle()
+        self.assertEqual(self.draft()["checks"], ["Shows the Acme role", "Mentions the Docling work"])
+        self.assertTrue(self.draft()["due"])
+        self.assertEqual(fake_sarvam.Fake.chats, [])
+        self.assertEqual([m["text"] for m in self.karma.state["messages"] if m["role"] == "user"], ["Update my resume by tomorrow"])
+
+    def test_it_never_turns_a_task_away(self):
+        self.karma.add("Fix the weather station")  # the model says this is no task
+        self.wait_until_idle()
+        self.assertEqual((self.draft()["name"], self.draft()["checks"]), ("Fix the weather station", [""]))
+
+    def test_nothing_typed_is_no_task(self):
+        with self.assertRaises(engine.Problem):
+            self.karma.add("   ")
+
+
+class WaitingPlans(Base):
+    def test_a_plan_needs_an_answer_until_it_has_one(self):
+        self.karma.plan("update my resume")
+        plan = self.karma.state["messages"][-1]
+        self.karma.say("Anything else?")
+        self.assertEqual([m["id"] for m in self.karma.view()["needs"]], [plan["id"]])
+        self.karma.ahead.brief(asked=True)
+        self.assertIn("One thing needs your answer.", self.karma.state["messages"][-1]["text"])
+        self.karma.confirm(plan["id"], plan["name"], plan["checks"], "*")
+        self.assertEqual(self.karma.view()["needs"], [])
+
+    def closing(self, text, *replies):
+        fake_sarvam.Fake.replies[:] = [[("plan_task", {"request": text})], *replies]
+        self.karma.hear(text)
+        self.wait_until_idle()
+        return next(m for m in self.karma.state["messages"] if m.get("kind") == "draft")
+
+    def texts(self):
+        return [m["text"] for m in self.karma.state["messages"]]
+
+    def test_the_question_about_a_plan_goes_once_it_is_settled(self):
+        for settle in ("confirm", "drop", "replan"):
+            with self.subTest(settle):
+                asked = f"I'll look for the Acme role. Is that right, {settle}?"
+                plan = self.closing("update my resume", asked)
+                self.assertIn(asked, self.texts())
+                {"confirm": lambda: self.karma.confirm(plan["id"], plan["name"], plan["checks"], "*"), "drop": lambda: self.karma.drop(plan["id"]), "replan": lambda: self.karma.replan(plan["id"], "Another name")}[settle]()
+                self.assertNotIn(asked, self.texts())
+                self.karma.state["messages"] = [m for m in self.karma.state["messages"] if m.get("kind") != "draft"]
+
+    def test_an_answer_that_says_more_stays(self):
+        for said in ("It's on the screen. Paris is the capital of France.", "Here is a lot more about it. " * 12 + "Is that right?"):
+            with self.subTest(said[:20]):
+                plan = self.closing("update my resume", said)
+                self.karma.confirm(plan["id"], plan["name"], plan["checks"], "*")
+                self.assertIn(said, self.texts())
+
+
+class ChangingATask(Base):
+    def test_a_new_name_replaces_what_was_typed(self):
+        task = self.add()
+        self.assertEqual(task["asked"], "update my resume")
+        self.karma.edit_task(task["id"], task["checks"], name=" Polish my CV ")
+        self.assertEqual((task["name"], "asked" in task), ("Polish my CV", False))
+        self.karma.edit_task(task["id"], task["checks"])
+        self.assertEqual(task["name"], "Polish my CV")
+
+    def test_it_can_look_somewhere_else_but_only_from_now_on(self):
+        other = self.work / "cv.md"
+        other.write_text("Engineer, Acme role\n")
+        task = self.add(["Shows the Acme role"])
+        self.settle()
+        self.karma.edit_task(task["id"], task["checks"], target=str(other))
+        self.settle()
+        self.assertFalse(task["checks"][0]["met"])  # it was there already
+        self.edit("Intern, Beta", "Engineer, Acme role\nIntern, Beta")
+        self.assertFalse(task["checks"][0]["met"])  # the old place no longer counts
+        other.write_text("Engineer, Acme role\nLead, Acme role\n")
+        self.settle()
+        self.assertTrue(task["checks"][0]["met"])
+        self.assertIn("work/cv.md", task["checks"][0]["proof"])
+
+    def test_a_check_under_way_in_the_old_place_ticks_nothing(self):
+        task, real = self.add(["Shows the Acme role"]), engine.judge.judge
+
+        def slow(*args):
+            self.karma.edit_task(task["id"], task["checks"], target="*")
+            return real(*args)
+
+        with mock.patch.object(engine.judge, "judge", side_effect=slow):
+            self.edit("Intern, Beta", "Engineer, Acme role\nIntern, Beta")
+        self.assertFalse(task["checks"][0]["met"])
+
+    def test_the_places_start_with_the_one_it_has(self):
+        task = self.add()
+        self.assertEqual([p["label"] for p in self.karma.places_for(task["id"])], ["work/resume.md", "Anywhere I can look"])
+        self.karma.edit_task(task["id"], task["checks"], target="*")
+        self.assertEqual([p["label"] for p in self.karma.places_for(task["id"])], ["Anywhere I can look", "work/resume.md"])
+
+    def test_it_cannot_look_outside_the_folders(self):
+        task = self.add()
+        for place in ("/etc/passwd", "@gmail", str(self.work.parent / "other.md")):
+            with self.subTest(place), self.assertRaises(engine.Problem):
+                self.karma.edit_task(task["id"], task["checks"], target=place)
+        self.assertEqual(task["target"], str(self.resume))
+
+    def test_what_an_app_gave_stays_with_that_app(self):
+        task = self.add()
+        task["checks"][0]["item"] = "moodle:1"
+        self.assertEqual(len(self.karma.places_for(task["id"])), 1)
+        with self.assertRaises(engine.Problem):
+            self.karma.edit_task(task["id"], task["checks"], target="*")
+
+
 class Help(Base):
     def kinds(self):
         return [m.get("kind") for m in self.karma.state["messages"] if m["role"] == "karma"]
@@ -668,7 +787,7 @@ class Questions(Base):
     def test_no_about_a_check_that_has_gone_is_fine(self):
         self.unsure()
         task = self.karma.state["tasks"][0]
-        self.karma.edit_checks(task["id"], [{"text": "Something else"}])
+        self.karma.edit_task(task["id"], [{"text": "Something else"}])
         self.karma.answer(self.asked()[0]["id"], False)
         self.assertEqual(self.asked()[0]["answer"], "Not yet")
 
@@ -1074,6 +1193,32 @@ class Doors(Base):
         self.assertEqual(sum(m.get("kind") == "places" for m in self.karma.state["messages"]), 1)
         self.assertEqual(self.ask("POST", "/api/do", {"action": "folders", "paths": [str(self.work), str(other)]}, **cookie)[0], 200)
         self.assertEqual(self.karma.roots(), [str(self.work), str(other)])
+
+    def test_a_task_is_added_changed_and_taken_back_from_the_screen(self):
+        cookie = {"Cookie": f"karma={self.access.secret}"}
+
+        def do(action, **more):
+            return self.ask("POST", "/api/do", {"action": action, **more}, **cookie)[0]
+
+        self.assertEqual(do("add", text="update my resume"), 200)
+        self.wait_until_idle()
+        plan = self.karma.view()["needs"][0]
+        self.assertEqual(do("confirm", message=plan["id"], name=plan["name"], checks=plan["checks"], target=str(self.resume)), 200)
+        task = self.karma.state["tasks"][0]
+        self.assertEqual(self.ask("GET", "/api/places")[0], 401)
+        self.assertEqual(self.ask("GET", "/api/places?task=none", **cookie)[0], 400)
+        status, places, _ = self.ask("GET", f"/api/places?task={task['id']}", **cookie)
+        self.assertEqual((status, [p["path"] for p in json.loads(places)]), (200, [str(self.resume), "*"]))
+        checks = [{"id": c["id"], "text": c["text"]} for c in task["checks"]]
+        self.assertEqual(do("edit", task=task["id"], checks=checks, name="Polish my CV", target="/etc/passwd"), 400)
+        self.assertEqual((task["name"], task["target"]), ("Update my resume", str(self.resume)))  # all of it or nothing
+        self.assertEqual(do("edit", task=task["id"], checks=checks, name="Polish my CV", target="*"), 200)
+        self.assertEqual((task["name"], task["target"]), ("Polish my CV", "*"))
+        self.assertIsNone(self.karma.view()["removed"])
+        self.assertEqual(do("delete", task=task["id"]), 200)
+        self.assertEqual(self.karma.view()["removed"], {"id": task["id"], "name": "Polish my CV", "done": False})
+        self.assertEqual(do("restore"), 200)
+        self.assertIsNone(self.karma.view()["removed"])
 
     def test_pairing_links_work_once(self):
         code = self.access.new_code()
